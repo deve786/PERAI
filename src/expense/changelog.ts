@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.52.0',
+    build: 205,
+    type: 'build',
+    date: '2026-12-01',
+    time: '01:22 PM',
+    highlights: [
+      'Fix: include the Firebase file so server push can register',
+    ],
+  },
+  {
     version: '1.51.0',
     build: 204,
     type: 'build',
