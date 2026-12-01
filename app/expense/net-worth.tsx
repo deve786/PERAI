@@ -11,6 +11,8 @@ import {
   type NetWorthSummary,
 } from '@/expense/accountsDb';
 import { stockGain } from '@/expense/accountsLogic';
+import { listSips, type AutoEntry } from '@/expense/autoEntriesDb';
+import { ordinal } from '@/expense/autoLogic';
 import { CATEGORY_COLORS } from '@/expense/db';
 import { AccountModal } from '@/components/AccountModal';
 import { AtmWithdrawModal } from '@/components/AtmWithdrawModal';
@@ -34,6 +36,7 @@ export default function NetWorthScreen() {
 
   const [atmOpen, setAtmOpen] = useState(false);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
+  const [sips, setSips] = useState<Record<string, AutoEntry>>({});
   const [summary, setSummary] = useState<NetWorthSummary>({
     bankTotal: 0,
     stockTotal: 0,
@@ -66,10 +69,12 @@ export default function NetWorthScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [accs, sumData] = await Promise.all([
+      const [accs, sumData, sipMap] = await Promise.all([
         listAccounts(),
         getNetWorthSummary(),
+        listSips().catch(() => ({})),
       ]);
+      setSips(sipMap);
       setAccounts(accs);
       setSummary(sumData);
     } catch (err) {
@@ -212,7 +217,7 @@ export default function NetWorthScreen() {
       </View>
       <View style={{ flex: 1 }}>
         <T size={16} weight="700" numberOfLines={1}>{title}</T>
-        {sub ? <T size={13} sub numberOfLines={1}>{sub}</T> : null}
+        {sub ? <T size={13} sub numberOfLines={2}>{sub}</T> : null}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 2 }}>
         <T size={15} weight="600" tabular>{fmtMoney(acc.balance, '₹')}</T>
@@ -441,7 +446,9 @@ export default function NetWorthScreen() {
                   : acc.pay_method && acc.pay_method !== 'None'
                   ? acc.pay_method
                   : '';
-                const sub = [acc.institution, paidWith].filter(Boolean).join(' · ');
+                const sip = sips[acc.id];
+                const sipText = sip ? `SIP ${fmtMoney(sip.amount, '₹')} on the ${ordinal(sip.day)}${sip.active === 1 ? '' : ' (paused)'}` : '';
+                const sub = [acc.institution, paidWith, sipText].filter(Boolean).join(' · ');
                 const extra = gain.profit !== 0 ? (
                   <T size={13} style={{ color: gain.profit > 0 ? c.accent : c.danger }}>
                     {gain.profit > 0 ? '+' : '−'}

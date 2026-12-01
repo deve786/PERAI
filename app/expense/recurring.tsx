@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { RecurringIncomePanel } from '@/components/RecurringIncomePanel';
 import { Ionicons } from '@expo/vector-icons';
 import { METHODS, addRecurring, deleteRecurring, listCategories, listRecurring, listRecurringBanks, type Category, type Recurring } from '@/expense/db';
 import { listAccounts, type AccountItem } from '@/expense/accountsDb';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Button, Card, Chip, ConfirmDialog, Field, Label, ListCard, Money, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
+
+const TABS: { key: 'expense' | 'income'; label: string }[] = [
+  { key: 'expense', label: 'Expenses (bills)' },
+  { key: 'income', label: 'Income' },
+];
 
 const METHOD_OPTIONS = METHODS.map((m) => ({ key: m as string, label: m }));
 
@@ -28,6 +34,9 @@ function ordinal(n: number) {
 export default function RecurringScreen() {
   const { c, symbol } = useTheme();
   const router = useRouter();
+  // Two tabs on one screen: bills that go out, and income that comes in.
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<'expense' | 'income'>(params.tab === 'income' ? 'income' : 'expense');
   const [list, setList] = useState<Recurring[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [amount, setAmount] = useState('');
@@ -76,8 +85,10 @@ export default function RecurringScreen() {
 
   return (
     <Screen>
-      <TopBar title="Recurring bills" onBack={() => router.back()} />
+      <TopBar title="Recurring" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Segmented options={TABS} value={tab} onChange={setTab} />
+        {tab === 'income' ? <RecurringIncomePanel /> : <>
         {list.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: c.card, borderColor: c.border }]}>
             <View style={[styles.emptyIcon, { backgroundColor: c.well }]}>
@@ -197,6 +208,7 @@ export default function RecurringScreen() {
 
           <Button title="Add recurring bill" onPress={add} disabled={!valid} style={{ marginTop: 18 }} />
         </Card>
+        </>}
       </ScrollView>
       <ConfirmDialog
         visible={toRemove !== null}

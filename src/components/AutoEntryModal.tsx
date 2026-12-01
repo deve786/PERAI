@@ -3,24 +3,19 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { KeyboardLift } from '@/components/KeyboardLift';
 import { FONTS, useTheme } from '@/expense/theme';
-import { ActionBar, Chip, Field, Label, Segmented, T } from '@/expense/ui';
+import { ActionBar, Chip, Field, Label, T } from '@/expense/ui';
 import { listAccounts, type AccountItem } from '@/expense/accountsDb';
-import { deleteAutoEntry, saveAutoEntry, setAutoActive, type AutoEntry } from '@/expense/autoEntriesDb';
-import { autoProblem, dayText, firstMonth, nextDate, type AutoKind } from '@/expense/autoLogic';
+import { deleteAutoEntry, refreshAutoEntries, saveAutoEntry, setAutoActive, type AutoEntry } from '@/expense/autoEntriesDb';
+import { autoProblem, dayText, firstMonth, nextDate } from '@/expense/autoLogic';
 import { prettyDate, todayStr } from '@/expense/dates';
 import { fmtMoney } from '@/expense/stats';
 
-const KINDS: { key: AutoKind; label: string }[] = [
-  { key: 'income', label: 'Salary / income' },
-  { key: 'sip', label: 'SIP' },
-];
 const DAYS = [1, 5, 10, 15, 20, 25, 28, 31];
 
 interface Props {
   visible: boolean;
   /** The entry being changed, or null for a new one. */
   item: AutoEntry | null;
-  initialKind?: AutoKind;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -28,44 +23,38 @@ interface Props {
 const bankLabel = (a: AccountItem) => (a.institution || '').trim() || a.name;
 
 /**
- * Set up something the app adds by itself each month: a salary landing in a
- * bank, or an SIP going from a bank into a fund.
+ * Set up an income the app adds by itself each month, such as a salary landing
+ * in a bank. (An SIP is set up on the stock itself, in the account screen.)
  */
-export function AutoEntryModal({ visible, item, initialKind = 'income', onClose, onSaved }: Props) {
+export function AutoEntryModal({ visible, item, onClose, onSaved }: Props) {
   const { c } = useTheme();
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
-  const [kind, setKind] = useState<AutoKind>(initialKind);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [day, setDay] = useState('1');
   const [bankId, setBankId] = useState<string | null>(null);
-  const [fundId, setFundId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     listAccounts().then(setAccounts).catch(() => setAccounts([]));
-    setKind(item?.kind ?? initialKind);
-    setName(item?.kind === 'income' ? item.name : item ? '' : 'Salary');
+    setName(item ? item.name : 'Salary');
     setAmount(item ? String(item.amount) : '');
     setDay(item ? String(item.day) : '1');
     setBankId(item?.account_id ?? null);
-    setFundId(item?.target_account_id ?? null);
     setNote(item?.note ?? '');
-  }, [visible, item, initialKind]);
+  }, [visible, item]);
 
   const banks = accounts.filter((a) => a.type === 'bank');
-  const funds = accounts.filter((a) => a.type === 'stock');
   // A lone bank is the obvious choice for a new entry.
   // '' means you chose no bank (allowed for income).
   const bank = bankId === '' ? null : banks.find((b) => b.id === bankId) ?? (!item && banks.length === 1 ? banks[0] : null);
-  const fund = funds.find((f) => f.id === fundId) ?? (!item && funds.length === 1 ? funds[0] : null);
   const parsed = parseFloat(amount.replace(/,/g, ''));
   const d = parseInt(day, 10);
-  const problem = autoProblem({ kind, amount: parsed, day: d, hasBank: !!bank, hasFund: !!fund });
-  const title = kind === 'sip' ? (fund ? bankLabel(fund) : '') : name.trim();
-  const canSave = !saving && !problem && (kind === 'sip' || !!title);
+  const problem = autoProblem({ kind: 'income', amount: parsed, day: d, hasBank: !!bank, hasFund: false });
+  const title = name.trim();
+  const canSave = !saving && !problem && !!title;
   const today = todayStr();
   const next = Number.isInteger(d) && d >= 1 && d <= 31
     ? nextDate({ startYm: item?.start_ym ?? firstMonth(d, today), lastYm: item?.last_ym ?? null, day: d, today })
@@ -80,14 +69,15 @@ export function AutoEntryModal({ visible, item, initialKind = 'income', onClose,
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       await saveAutoEntry({
         id: item?.id,
-        kind,
+        kind: 'income',
         name: title || 'Salary',
         amount: parsed,
         day: d,
         account_id: bank?.id ?? null,
-        target_account_id: kind === 'sip' ? fund?.id ?? null : null,
         note,
       });
+      // Due today? It is added now, not at the next opening of the app.
+      await refreshAutoEntries();
       onSaved();
       onClose();
     } catch (err) {
@@ -116,31 +106,12 @@ export function AutoEntryModal({ visible, item, initialKind = 'income', onClose,
       <KeyboardLift style={styles.backdrop}>
         <Pressable style={[styles.sheet, { backgroundColor: c.bg, borderColor: c.line }]} onPress={(e) => e.stopPropagation()}>
           <ActionBar
-            title={item ? 'Edit automatic entry' : 'New automatic entry'}
+            title={item ? 'Edit recurring income' : 'New recurring income'}
             onCancel={onClose}
             actions={[{ label: saving ? 'Saving…' : 'Save', primary: true, onPress: save, disabled: !canSave }]}
           />
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-            {!item ? <Segmented options={KINDS} value={kind} onChange={setKind} style={{ marginBottom: 18 }} /> : null}
-
-            {kind === 'income' ? (
-              <Field label="What is it" value={name} onChangeText={setName} placeholder="e.g. Salary, Rent received" containerStyle={{ marginBottom: 12 }} />
-            ) : (
-              <>
-                <Label>Which fund</Label>
-                {funds.length > 0 ? (
-                  <View style={styles.chipRow}>
-                    {funds.map((f) => (
-                      <Chip key={f.id} label={f.name} active={fund?.id === f.id} onPress={() => setFundId(f.id)} />
-                    ))}
-                  </View>
-                ) : (
-                  <T size={13} sub style={{ marginBottom: 12 }}>
-                    No stock or fund saved yet. Add one in Net worth (for example your mutual fund), then come back.
-                  </T>
-                )}
-              </>
-            )}
+            <Field label="What is it" value={name} onChangeText={setName} placeholder="e.g. Salary, Rent received" containerStyle={{ marginBottom: 12 }} />
 
             <Field
               label="Amount each month (₹)"
@@ -167,7 +138,7 @@ export function AutoEntryModal({ visible, item, initialKind = 'income', onClose,
             />
             {Number.isInteger(d) && d >= 1 && d <= 31 ? <T size={13} sub style={{ marginBottom: 12 }}>{dayText(d)}</T> : null}
 
-            <Label>{kind === 'sip' ? 'Paid from which bank' : 'Into which bank'}</Label>
+            <Label>Into which bank</Label>
             {banks.length > 0 ? (
               <View style={styles.chipRow}>
                 {banks.map((b) => (
@@ -175,7 +146,7 @@ export function AutoEntryModal({ visible, item, initialKind = 'income', onClose,
                     key={b.id}
                     label={bankLabel(b)}
                     active={bank?.id === b.id}
-                    onPress={() => setBankId(kind === 'income' && bank?.id === b.id ? '' : b.id)}
+                    onPress={() => setBankId(bank?.id === b.id ? '' : b.id)}
                   />
                 ))}
               </View>
@@ -183,13 +154,11 @@ export function AutoEntryModal({ visible, item, initialKind = 'income', onClose,
               <T size={13} sub style={{ marginBottom: 12 }}>No bank account saved yet. Add one in Net worth first.</T>
             )}
 
-            <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="e.g. Monthly SIP, Employer name" containerStyle={{ marginTop: 6 }} />
+            <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="e.g. Employer name" containerStyle={{ marginTop: 6 }} />
 
             {!problem && title ? (
               <T size={13} style={{ color: c.accent, marginBottom: 4 }}>
-                {kind === 'sip'
-                  ? `${startText} and every month after, ${fmtMoney(parsed, '₹')} goes from ${bank ? bankLabel(bank) : 'your bank'} into ${title}. Your bank goes down and the fund goes up; it is not counted as spending.`
-                  : `${startText} and every month after, ${fmtMoney(parsed, '₹')} is added as ${title}${bank ? ` into ${bankLabel(bank)}` : ''}${bank ? ', and that bank goes up' : ''}.`}
+                {`${startText} and every month after, ${fmtMoney(parsed, '₹')} is added as ${title}${bank ? ` into ${bankLabel(bank)}, and that bank goes up` : ''}.`}
               </T>
             ) : problem && (amount || item) ? (
               <T size={13} style={{ color: c.warn }}>{problem}</T>

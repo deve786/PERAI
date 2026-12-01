@@ -292,7 +292,7 @@ export default function Settings() {
           <GroupLabel>Manage</GroupLabel>
           <ListCard>
             <ListRow icon="pricetags-outline" label="Categories" onPress={() => router.push('/expense/categories')} />
-            <ListRow icon="repeat-outline" label="Recurring expenses" onPress={() => router.push('/expense/recurring')} />
+            <ListRow icon="repeat-outline" label="Recurring income & expenses" onPress={() => router.push('/expense/recurring')} />
             <ListRow icon="people-outline" label="Borrow & Lend" onPress={() => router.push('/expense/borrow-lend')} />
             <ListRow
               icon="wallet-outline"

@@ -22,6 +22,8 @@ import {
 import { stockGain } from '@/expense/accountsLogic';
 import { METHODS } from '@/expense/db';
 import { fmtMoney } from '@/expense/stats';
+import { StockSipFields, emptySip, sipProblem, type SipDraft } from '@/components/StockSipFields';
+import { deleteAutoEntry, getSipFor, refreshAutoEntries, saveAutoEntry, type AutoEntry } from '@/expense/autoEntriesDb';
 
 /** How money put into a stock was paid: the same choices as Add Expense, plus "Not paid" for a value that just grew. */
 type PayMethod = (typeof METHODS)[number] | 'None';
@@ -70,6 +72,9 @@ export function AccountModal({
   // Null means "not chosen yet" — the defaults below apply until a tap.
   const [payChoice, setPayChoice] = useState<PayMethod | null>(null);
   const [accountChoice, setAccountChoice] = useState<string | null>(null);
+  // The monthly SIP for a stock, saved with it.
+  const [sip, setSip] = useState<SipDraft>(emptySip);
+  const [sipEntry, setSipEntry] = useState<AutoEntry | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -155,6 +160,13 @@ export function AccountModal({
         const saved = PAY_METHODS.find((m) => m.key === item.pay_method);
         setPayChoice(saved ? saved.key : null);
         setAccountChoice(item.pay_account_id ?? null);
+        // Its SIP, if it has one.
+        getSipFor(item.id)
+          .then((e) => {
+            setSipEntry(e);
+            setSip(e ? { on: true, amount: String(e.amount), day: String(e.day), bankId: e.account_id } : emptySip);
+          })
+          .catch(() => {});
       } else {
         setBalance(String(item.balance));
       }
@@ -164,6 +176,10 @@ export function AccountModal({
       setBalance('');
       setInstitution('');
       setNotes('');
+    }
+    if (!item || item.type !== 'stock') {
+      setSip(emptySip);
+      setSipEntry(null);
     }
   }, [item, initialType, visible]);
 
@@ -175,7 +191,7 @@ export function AccountModal({
     setSaving(true);
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      await saveAccount({
+      const savedId = await saveAccount({
         id: item?.id,
         name: trimmedName,
         type: accType,
@@ -193,6 +209,23 @@ export function AccountModal({
       // The stock went up by money from this account, so the account goes
       // down by the same — otherwise it's counted twice and the total climbs.
       if (fromAccount) await adjustAccountBalance(fromAccount.id, -added);
+      // The SIP: set up, changed, or stopped by turning it off.
+      if (isStock && sip.on && sipBank) {
+        await saveAutoEntry({
+          id: sipEntry?.id,
+          kind: 'sip',
+          name: trimmedName,
+          amount: parseFloat(sip.amount.replace(/,/g, '')),
+          day: parseInt(sip.day, 10),
+          account_id: sipBank.id,
+          target_account_id: savedId,
+          note: 'Monthly SIP',
+        });
+        // Due today? It is added now, not at the next opening of the app.
+        await refreshAutoEntries();
+      } else if (sipEntry) {
+        await deleteAutoEntry(sipEntry.id);
+      }
       onSaved();
       close();
     } catch (err) {
@@ -207,6 +240,8 @@ export function AccountModal({
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       await deleteAccount(item.id);
+      // Its SIP has nowhere to go any more.
+      if (sipEntry) await deleteAutoEntry(sipEntry.id);
       onSaved();
       close();
     } catch (err) {
@@ -214,7 +249,10 @@ export function AccountModal({
     }
   };
 
-  const canSave = !saving && !!name.trim() && !!balance.trim() && !needsAccount;
+  const banks = accounts.filter((a) => a.type === 'bank');
+  const sipBank = banks.find((b) => b.id === sip.bankId) ?? (banks.length === 1 ? banks[0] : null);
+  const sipIssue = isStock ? sipProblem(sip, !!sipBank) : null;
+  const canSave = !saving && !!name.trim() && !!balance.trim() && !needsAccount && !sipIssue;
   const hint = (text: string, warn?: boolean) => (
     <T size={13} style={{ color: warn ? c.danger : c.sub, marginTop: -8, marginBottom: 16, lineHeight: 18 }}>{text}</T>
   );
@@ -366,6 +404,14 @@ export function AccountModal({
                   </View>
                 </View>
               </View>
+            ) : null}
+
+            {/* A stock or fund can be topped up automatically every month */}
+            {isStock ? (
+              <>
+                <StockSipFields value={sip} onChange={setSip} banks={banks} startYm={sipEntry?.start_ym} lastYm={sipEntry?.last_ym} />
+                {sipIssue ? <T size={13} style={{ color: c.warn, marginTop: -12, marginBottom: 16 }}>{sipIssue}</T> : null}
+              </>
             ) : null}
 
             <Field

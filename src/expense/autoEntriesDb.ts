@@ -90,6 +90,18 @@ export async function saveAutoEntry(input: {
   return id;
 }
 
+/** The SIP set up on a stock or fund, if it has one. */
+export async function getSipFor(accountId: string): Promise<AutoEntry | null> {
+  const db = await ready();
+  return db.getFirstAsync<AutoEntry>("SELECT * FROM auto_entries WHERE kind = 'sip' AND target_account_id = ?", accountId);
+}
+
+/** Every SIP, by the stock it goes into — for showing on the Stocks list. */
+export async function listSips(): Promise<Record<string, AutoEntry>> {
+  const entries = await listAutoEntries();
+  return Object.fromEntries(entries.filter((e) => e.kind === 'sip' && e.target_account_id).map((e) => [e.target_account_id as string, e]));
+}
+
 /**
  * Pause or resume. Resuming starts from the next day it is due, so the months
  * it was paused are not made up afterwards.

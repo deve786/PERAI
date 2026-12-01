@@ -81,8 +81,7 @@ export default function More() {
           />
           <ListRow icon="people-outline" label="Borrow & lend" onPress={() => router.push('/expense/borrow-lend')} />
           <ListRow icon="pricetag-outline" label="Categories & budgets" onPress={() => router.push('/expense/categories')} />
-          <ListRow icon="repeat-outline" label="Recurring bills" onPress={() => router.push('/expense/recurring')} />
-          <ListRow icon="calendar-number-outline" label="Salary & SIP (automatic)" onPress={() => router.push('/expense/auto' as any)} last />
+          <ListRow icon="repeat-outline" label="Recurring income & bills" onPress={() => router.push('/expense/recurring')} last />
         </ListCard>
 
         <T size={16} weight="700" sub style={styles.heading}>App</T>
