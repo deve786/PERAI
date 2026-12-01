@@ -9,7 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
-import { alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
+import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
 import {
   guessDateRange,
@@ -2838,6 +2838,24 @@ section('telegram keyword alerts');
   ]);
   check('several matches become one alert with a count', many?.title === '2 Telegram posts match “cargo”, “Kochi”');
   check('nothing to say, no alert', alertText([]) === null);
+  const saved = 'Ship leaves today\nBook early\n[Photo: https://cdn.t.me/a.jpg]\n\n[Extracted Poster/Image Text]:\nMV Kavaratti 6pm\n\n[Extracted Document: list.pdf]:\nCargo for Kochi\n[Document Link: https://t.me/port/12]';
+  const parts = splitPost(saved);
+  check('the message comes first, without the photo label', parts.sections[0].kind === 'message' && parts.sections[0].text === 'Ship leaves today\nBook early');
+  check('photo text is its own part', parts.sections[1].kind === 'photo' && parts.sections[1].text === 'MV Kavaratti 6pm');
+  check('PDF text is its own part, named after the file', parts.sections[2].kind === 'pdf' && parts.sections[2].title === 'Text in list.pdf' && parts.sections[2].text === 'Cargo for Kochi');
+  check('the photo, file and link are kept aside', parts.photos.join() === 'https://cdn.t.me/a.jpg' && parts.documents.join() === 'list.pdf' && parts.links.join() === 'https://t.me/port/12');
+  check('a plain post is one part', splitPost('Just text').sections.length === 1 && splitPost('').sections.length === 0);
+  const runs = highlightParts('Cargo ship, more CARGO', 'cargo');
+  check('every place the keyword is, any case', runs.filter((r) => r.hit).map((r) => r.text).join() === 'Cargo,CARGO' && runs.map((r) => r.text).join('') === 'Cargo ship, more CARGO');
+  check('a link to the post for a public channel', postLink('@PortNews', 42) === 'https://t.me/PortNews/42' && postLink('t.me/s/port_news', 7) === 'https://t.me/port_news/7');
+  check('no link without a channel or post number', postLink('', 3) === null && postLink('port', null) === null);
+  check('previews leave out the import labels', !snippetAround(saved, 'kavaratti', 80).includes('[Extracted'));
+  const grouped = groupByPost([
+    { messageRowId: 'm1', keyword: 'cargo' },
+    { messageRowId: 'm2', keyword: 'cargo' },
+    { messageRowId: 'm1', keyword: 'Kochi' },
+  ]);
+  check('one card per post, with every keyword it matched', grouped.length === 2 && grouped[0].keywords.join() === 'cargo,Kochi');
   const range = { startsAt: '2026-12-05T00:00:00Z', endsAt: '2026-12-10T23:59:59Z' };
   check('a post inside the dates counts', inWindow('2026-12-07T08:00:00Z', range));
   check('a post before the start does not', !inWindow('2026-12-04T23:00:00Z', range));

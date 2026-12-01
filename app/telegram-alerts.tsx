@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getSetting, setSetting } from '@/db/queries';
 import { notificationsAllowed } from '@/reminders';
-import { dayEnd, dayStart, FOUND_IN_LABEL, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
+import { dayEnd, dayStart, FOUND_IN_LABEL, groupByPost, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
 import { addDays, prettyDate, toStr, todayStr, fromStr } from '@/expense/dates';
 import {
   addKeywords,
@@ -102,7 +102,6 @@ export default function TelegramAlertsScreen() {
   const [filter, setFilter] = useState<string | null>(null);
   const [alertsOn, setAlertsOn] = useState(true);
   const [notifyBlocked, setNotifyBlocked] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addWindow, setAddWindow] = useState<WindowDraft>(newWindow);
   const [editing, setEditing] = useState<Keyword | null>(null);
@@ -193,7 +192,9 @@ export default function TelegramAlertsScreen() {
     }
   };
 
-  const shown = filter ? hits.filter((h) => h.keyword.toLowerCase() === filter.toLowerCase()) : hits;
+  // One card per post, with every keyword it matched.
+  const posts = groupByPost(hits);
+  const shown = filter ? posts.filter((p) => p.keywords.some((k) => k.toLowerCase() === filter.toLowerCase())) : posts;
   const countFor = (k: string) => hits.filter((h) => h.keyword.toLowerCase() === k.toLowerCase()).length;
 
   const header = (
@@ -269,7 +270,7 @@ export default function TelegramAlertsScreen() {
 
       {hits.length > 0 ? (
         <Row style={{ flexWrap: 'wrap' }}>
-          <Chip label={`All ${hits.length}`} active={filter === null} onPress={() => setFilter(null)} />
+          <Chip label={`All ${posts.length}`} active={filter === null} onPress={() => setFilter(null)} />
           {keywords.filter((k) => countFor(k.keyword) > 0).map((k) => (
             <Chip
               key={k.id}
@@ -327,26 +328,28 @@ export default function TelegramAlertsScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item: h }) => {
-          const expanded = open === h.id;
           return (
             <Pressable
-              onPress={() => setOpen(expanded ? null : h.id)}
+              onPress={() => router.push(`/telegram-alert/${h.id}` as never)}
               accessibilityRole="button"
               style={({ pressed }) => [styles.hit, { backgroundColor: c.card, borderColor: h.seen ? c.line : c.accent, opacity: pressed ? 0.75 : 1 }]}
             >
               <Row style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.tag, { backgroundColor: c.accentSoft }]}>
-                  <T size={12} weight="700" style={{ color: c.accent }}>{h.keyword}</T>
-                </View>
-                <T size={12} sub numberOfLines={1} style={{ flex: 1 }}>
-                  {FOUND_IN_LABEL[h.foundIn]} · {h.channelName}
-                </T>
+                <T size={13} weight="700" numberOfLines={1} style={{ flex: 1 }}>{h.channelName}</T>
                 <T size={12} sub>{shortDate(h.messageDate)} {timeLabel(h.messageDate)}</T>
               </Row>
-              <T size={14} style={{ marginTop: 8, lineHeight: 20 }} numberOfLines={expanded ? undefined : 3}>
-                {expanded ? h.messageText.replace(/https?:\/\/\S+/g, '').trim() : snippetAround(h.messageText, h.keyword, 90)}
+              <Row style={{ flexWrap: 'wrap', gap: 6, marginTop: 8, alignItems: 'center' }}>
+                {h.keywords.map((k) => (
+                  <View key={k} style={[styles.tag, { backgroundColor: c.accentSoft }]}>
+                    <T size={12} weight="700" style={{ color: c.accent }}>{k}</T>
+                  </View>
+                ))}
+                <T size={12} sub>{FOUND_IN_LABEL[h.foundIn]}</T>
+              </Row>
+              <T size={14} style={{ marginTop: 8, lineHeight: 20 }} numberOfLines={3}>
+                {snippetAround(h.messageText, h.keyword, 90)}
               </T>
-              <T size={12} sub style={{ marginTop: 6 }}>{expanded ? 'Tap to close' : 'Tap to read all'}</T>
+              <T size={12} sub style={{ marginTop: 6 }}>Tap to read the whole post</T>
             </Pressable>
           );
         }}

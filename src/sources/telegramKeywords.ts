@@ -136,7 +136,7 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
   if (keywords.length === 0) return 0;
 
   const now = new Date().toISOString();
-  const fresh: { keyword: string; channel: string; snippet: string; foundIn: FoundIn }[] = [];
+  const fresh: { hitId: string; keyword: string; channel: string; snippet: string; foundIn: FoundIn }[] = [];
   let found = 0;
 
   for (const k of keywords) {
@@ -163,15 +163,17 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
       // Outside the dates this keyword is watched for: not a match.
       if (!inWindow(row.message_date, windowOf(k))) continue;
       const foundIn = whereFound(row.message_text, k.keyword);
+      const hitId = uuid();
       const res = await db.runAsync(
         `INSERT OR IGNORE INTO telegram_keyword_hits (id, message_row_id, keyword, found_in, matched_at, seen)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [uuid(), row.id, k.keyword, foundIn, now, opts.notify ? 0 : 1]
+        [hitId, row.id, k.keyword, foundIn, now, opts.notify ? 0 : 1]
       );
       if (res.changes === 0) continue;
       found += 1;
       if (opts.notify && shouldAlert(row.message_date, k.created_at, windowOf(k))) {
         fresh.push({
+          hitId,
           keyword: k.keyword,
           channel: row.channel_name || row.channel_id,
           snippet: snippetAround(row.message_text, k.keyword, 50),
@@ -185,10 +187,11 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
   return found;
 }
 
-async function ringAlert(hits: Parameters<typeof alertText>[0]) {
-  if (Platform.OS === 'web') return;
-  const text = alertText(hits);
-  if (!text) return;
+/** A few matches each get their own notification, which opens that post; more than that, one summary that opens the list. */
+const SEPARATE_ALERTS = 3;
+
+async function ringAlert(hits: { hitId: string; keyword: string; channel: string; snippet: string; foundIn: FoundIn }[]) {
+  if (Platform.OS === 'web' || hits.length === 0) return;
   try {
     const { getSetting } = await import('../db/queries');
     if ((await getSetting('telegram_keyword_alerts')) === 'off') return;
@@ -201,10 +204,19 @@ async function ringAlert(hits: Parameters<typeof alertText>[0]) {
         enableVibrate: true,
       });
     }
-    await Notifications.scheduleNotificationAsync({
-      content: { title: text.title, body: text.body, data: { kind: KEYWORD_NOTIFICATION } },
-      trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
-    });
+    const batches = hits.length <= SEPARATE_ALERTS ? hits.map((h) => [h]) : [hits];
+    for (const batch of batches) {
+      const text = alertText(batch);
+      if (!text) continue;
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: text.title,
+          body: text.body,
+          data: { kind: KEYWORD_NOTIFICATION, hitId: batch.length === 1 ? batch[0].hitId : null },
+        },
+        trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
+      });
+    }
   } catch (err) {
     console.warn('[telegram-keywords] Could not show the alert:', err);
   }
@@ -263,4 +275,63 @@ export async function unseenKeywordHits(): Promise<number> {
 export async function markKeywordHitsSeen(): Promise<void> {
   const db = await ready();
   await db.runAsync('UPDATE telegram_keyword_hits SET seen = 1 WHERE seen = 0');
+}
+
+export interface KeywordHitDetail extends KeywordHit {
+  channelUsername: string | null;
+  messageId: number | null;
+  /** Every keyword this same post matched. */
+  allKeywords: string[];
+}
+
+/** One match with its post in full, for the alert screen; marks it seen. */
+export async function getKeywordHit(id: string): Promise<KeywordHitDetail | null> {
+  const db = await ready();
+  const r = await db.getFirstAsync<{
+    id: string;
+    keyword: string;
+    found_in: FoundIn;
+    matched_at: string;
+    seen: number;
+    message_row_id: string;
+    channel_name: string | null;
+    channel_id: string;
+    message_date: string;
+    message_text: string | null;
+    media_type: string | null;
+    media_path: string | null;
+    message_id: number | null;
+    channel_username: string | null;
+  }>(
+    `SELECT h.id, h.keyword, h.found_in, h.matched_at, h.seen, h.message_row_id,
+            m.channel_name, m.channel_id, m.message_date, m.message_text, m.media_type, m.media_path, m.message_id,
+            c.channel_username
+     FROM telegram_keyword_hits h
+     JOIN telegram_messages m ON m.id = h.message_row_id
+     LEFT JOIN telegram_channels c ON c.id = m.channel_id
+     WHERE h.id = ?`,
+    [id]
+  );
+  if (!r) return null;
+  const others = await db.getAllAsync<{ keyword: string }>(
+    'SELECT keyword FROM telegram_keyword_hits WHERE message_row_id = ? ORDER BY keyword COLLATE NOCASE',
+    [r.message_row_id]
+  );
+  await db.runAsync('UPDATE telegram_keyword_hits SET seen = 1 WHERE message_row_id = ?', [r.message_row_id]);
+  return {
+    id: r.id,
+    keyword: r.keyword,
+    foundIn: r.found_in,
+    matchedAt: r.matched_at,
+    seen: true,
+    messageRowId: r.message_row_id,
+    channelName: r.channel_name || r.channel_id,
+    messageDate: r.message_date,
+    messageText: r.message_text ?? '',
+    mediaType: r.media_type,
+    mediaPath: r.media_path,
+    channelUsername: r.channel_username,
+    messageId: r.message_id,
+    allKeywords: others.map((o) => o.keyword),
+  };
 }

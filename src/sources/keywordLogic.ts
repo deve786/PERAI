@@ -59,9 +59,12 @@ export function whereFound(text: string | null | undefined, keyword: string): Fo
 
 /** A short piece of the text around the keyword, for a list or a notification. */
 export function snippetAround(text: string | null | undefined, keyword: string, radius = 60): string {
+  // The import's own labels ("[Extracted Poster/Image Text]:") are not part of the post.
   const clean = searchableText(text)
-    .replace(/\[(Photo|Video|Document):\s*\]/g, ' ')
+    .replace(/\[[^\]\n]*\]:?/g, ' · ')
     .replace(/\s+/g, ' ')
+    .replace(/(\s·\s*)+/g, ' · ')
+    .replace(/^\s*·\s*|\s*·\s*$/g, '')
     .trim();
   const at = clean.toLowerCase().indexOf(keyword.trim().toLowerCase());
   if (at < 0) return clean.slice(0, radius * 2);
@@ -145,4 +148,125 @@ export function dayEnd(day: Date): string {
  */
 export function shouldAlert(messageDate: string, keywordCreatedAt: string, w: KeywordWindow): boolean {
   return inWindow(messageDate, w) && isFreshMatch(messageDate, keywordCreatedAt);
+}
+
+export interface PostSection {
+  kind: FoundIn;
+  title: string;
+  text: string;
+}
+
+export interface PostParts {
+  sections: PostSection[];
+  /** Images to show: photo links saved with the post. */
+  photos: string[];
+  /** Names of attached documents. */
+  documents: string[];
+  /** Other links: a document's page, a video. */
+  links: string[];
+}
+
+const URL_LINE = /^https?:\/\/\S+$/;
+
+/**
+ * Split a saved post into what it is made of: the message itself, the text
+ * read from its photo, the text pulled out of its PDF — plus the photos,
+ * documents and links attached. The import writes each part under a label
+ * in square brackets; this reads those labels back.
+ */
+export function splitPost(raw: string | null | undefined): PostParts {
+  const parts: PostParts = { sections: [], photos: [], documents: [], links: [] };
+  let current: PostSection = { kind: 'message', title: 'Message', text: '' };
+  let inPhotoList = false;
+  const flush = () => {
+    const text = current.text.replace(/\n{3,}/g, '\n\n').trim();
+    if (text) parts.sections.push({ ...current, text });
+  };
+
+  for (const line of (raw ?? '').split('\n')) {
+    const head = line.trim().match(/^\[([^\]:]+?)(?::\s*([^\]]*))?\]:?\s*(.*)$/);
+    if (head) {
+      const label = head[1].trim().toLowerCase();
+      const value = (head[2] ?? '').trim();
+      const rest = head[3].trim();
+      inPhotoList = false;
+      if (label === 'photo') {
+        if (/^https?:/.test(value)) parts.photos.push(value);
+        continue;
+      }
+      if (label === 'video' || label === 'document link') {
+        if (/^https?:/.test(value)) parts.links.push(value);
+        continue;
+      }
+      if (label === 'document') {
+        if (value) parts.documents.push(value);
+        continue;
+      }
+      if (label.startsWith('attached photos')) {
+        inPhotoList = true;
+        continue;
+      }
+      if (label.includes('poster') || label.includes('image ocr') || label.includes('photo text')) {
+        flush();
+        current = { kind: 'photo', title: 'Text in the photo', text: rest };
+        continue;
+      }
+      if (label.includes('document')) {
+        flush();
+        if (value && !parts.documents.includes(value)) parts.documents.push(value);
+        current = { kind: 'pdf', title: value ? `Text in ${value}` : 'Text in the document', text: rest };
+        continue;
+      }
+    }
+    const t = line.trim();
+    if (URL_LINE.test(t)) {
+      (inPhotoList ? parts.photos : parts.links).push(t);
+      continue;
+    }
+    current.text += `${line}\n`;
+  }
+  flush();
+  return parts;
+}
+
+/** The text cut into plain runs and runs that are the keyword, for showing it highlighted. */
+export function highlightParts(text: string, keyword: string): { text: string; hit: boolean }[] {
+  const k = keyword.trim();
+  if (!k) return [{ text, hit: false }];
+  const lower = text.toLowerCase();
+  const needle = k.toLowerCase();
+  const out: { text: string; hit: boolean }[] = [];
+  let i = 0;
+  for (;;) {
+    const at = lower.indexOf(needle, i);
+    if (at < 0) break;
+    if (at > i) out.push({ text: text.slice(i, at), hit: false });
+    out.push({ text: text.slice(at, at + k.length), hit: true });
+    i = at + k.length;
+  }
+  if (i < text.length) out.push({ text: text.slice(i), hit: false });
+  return out;
+}
+
+/** A link to the post in Telegram, for a public channel. */
+export function postLink(channelUsername: string | null | undefined, messageId: number | null | undefined): string | null {
+  const handle = (channelUsername ?? '').replace(/^@/, '').replace(/^(?:https?:\/\/)?t\.me\/(?:s\/)?/, '').trim();
+  if (!handle || !messageId || /[^A-Za-z0-9_]/.test(handle)) return null;
+  return `https://t.me/${handle}/${messageId}`;
+}
+
+/** Matches of the same post folded into one, keeping every keyword it matched; newest post first as given. */
+export function groupByPost<T extends { messageRowId: string; keyword: string }>(hits: T[]): (T & { keywords: string[] })[] {
+  const out: (T & { keywords: string[] })[] = [];
+  const at = new Map<string, number>();
+  for (const h of hits) {
+    const i = at.get(h.messageRowId);
+    if (i === undefined) {
+      at.set(h.messageRowId, out.length);
+      out.push({ ...h, keywords: [h.keyword] });
+    } else if (!out[i].keywords.some((k) => k.toLowerCase() === h.keyword.toLowerCase())) {
+      out[i].keywords.push(h.keyword);
+    }
+  }
+  return out;
 }
