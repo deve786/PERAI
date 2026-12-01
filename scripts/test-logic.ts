@@ -9,6 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
+import { alertText, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
 import {
   guessDateRange,
@@ -2814,6 +2815,29 @@ section('saved people under the person box');
   check('typing narrows to names containing it, any case', matchPeople(people, 'RA').map((p) => p.name).join() === 'Rahul,Rahim,Sarah');
   check('a full name keeps that person', matchPeople(people, 'Sarah').length === 1);
   check('no match shows none', matchPeople(people, 'zzz').length === 0);
+}
+
+section('telegram keyword alerts');
+{
+  check('several keywords at once, without repeats', parseKeywords(' cargo, Kochi ;KOCHI\nvacancy ,, ').join('|') === 'cargo|Kochi|vacancy');
+  check('extra spaces are tidied', normalizeKeyword('  Cochin   Port ') === 'Cochin Port');
+  check('matches ignoring case', matchesKeyword('New CARGO ship arrives', 'cargo'));
+  check('a word only inside a link does not match', !matchesKeyword('[Photo: https://api.telegram.org/file/bot123/cargo.jpg]', 'cargo'));
+  const post = 'Schedule today\n\n[Extracted Poster/Image Text]:\nMV Lakshadweep sails 6pm\n[Photo: https://x.y/z.jpg]';
+  check('found in the photo text', whereFound(post, 'lakshadweep') === 'photo');
+  check('found in the message itself', whereFound(post, 'schedule') === 'message');
+  check('found in the PDF text', whereFound('Notice\n\n[Extracted Document: list.pdf]:\nVacancy for clerk', 'vacancy') === 'pdf');
+  check('a snippet keeps the word in view', snippetAround('a'.repeat(200) + ' cargo ' + 'b'.repeat(200), 'cargo', 20).includes('cargo'));
+  check('a post after the keyword was set rings', isFreshMatch('2026-12-01T10:00:00Z', '2026-12-01T09:00:00Z'));
+  check('an old post found when adding a keyword stays quiet', !isFreshMatch('2026-11-01T10:00:00Z', '2026-12-01T09:00:00Z'));
+  const one = alertText([{ keyword: 'cargo', channel: 'Port news', snippet: 'cargo ship', foundIn: 'pdf' }]);
+  check('one match names the word, channel and where', one?.title === '“cargo” in Port news' && one.body.startsWith('In the PDF'));
+  const many = alertText([
+    { keyword: 'cargo', channel: 'A', snippet: 's1', foundIn: 'message' },
+    { keyword: 'Kochi', channel: 'B', snippet: 's2', foundIn: 'photo' },
+  ]);
+  check('several matches become one alert with a count', many?.title === '2 Telegram posts match “cargo”, “Kochi”');
+  check('nothing to say, no alert', alertText([]) === null);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

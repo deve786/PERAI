@@ -48,6 +48,7 @@ const SHORTCUTS: Record<Menu, { title: string; items: Shortcut[] }> = {
     title: 'Ask',
     items: [
       { label: 'Data sources', hint: 'Documents, websites and Telegram channels Ask reads from', icon: 'documents-outline', to: '/data-sources' as Href },
+      { label: 'Telegram keyword alerts', hint: 'Posts that mention the words you watch for', icon: 'notifications-outline', to: '/telegram-alerts' as Href },
     ],
   },
 };

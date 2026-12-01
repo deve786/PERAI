@@ -113,6 +113,7 @@ export async function ocrMessagePhoto(messageId: string, photoUrl: string): Prom
     'UPDATE telegram_messages SET message_text = ? WHERE id = ?',
     [newText, messageId]
   );
+  await scanForKeywords();
 
   return ocrText;
 }
@@ -181,6 +182,7 @@ export async function ocrUnextractedPhotosForChannel(
       })
     );
   }
+  if (successCount > 0) await scanForKeywords();
   return successCount;
 }
 
@@ -343,6 +345,7 @@ export async function extractUnextractedDocumentsForChannel(
     }
     onProgress?.(i + 1, rows.length);
   }
+  if (successCount > 0) await scanForKeywords();
   return successCount;
 }
 
@@ -1152,7 +1155,13 @@ export async function savePublicTelegramChannel(
   };
 }
 
-export async function addTelegramChannel(
+export async function addTelegramChannel(botToken: string, channelUsername: string): Promise<TelegramChannel> {
+  const channel = await addTelegramChannelOnly(botToken, channelUsername);
+  await scanForKeywords();
+  return channel;
+}
+
+async function addTelegramChannelOnly(
   botToken: string,
   channelUsername: string
 ): Promise<TelegramChannel> {
@@ -1246,7 +1255,23 @@ export async function listTelegramChannels(): Promise<TelegramChannel[]> {
   }));
 }
 
-export async function syncTelegramChannel(
+export async function syncTelegramChannel(botToken: string, channelId: string): Promise<number> {
+  const count = await syncTelegramChannelOnly(botToken, channelId);
+  await scanForKeywords();
+  return count;
+}
+
+/** After new posts, or text newly read from a photo or PDF: look for the keywords you set. */
+async function scanForKeywords(): Promise<void> {
+  try {
+    const { scanTelegramKeywords } = await import('./telegramKeywords');
+    await scanTelegramKeywords({ notify: true });
+  } catch (err) {
+    console.warn('[telegram] Keyword scan failed:', err);
+  }
+}
+
+async function syncTelegramChannelOnly(
   botToken: string,
   channelId: string
 ): Promise<number> {

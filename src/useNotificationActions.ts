@@ -6,6 +6,7 @@ import { completeMemory } from './complete';
 import { getMemory, updateMemory } from './db/queries';
 import { logOk } from './log';
 import { REFUND_NOTIFICATION } from './expense/refundReminders';
+import { KEYWORD_NOTIFICATION } from './sources/telegramKeywords';
 import { ACTION_DONE, ACTION_TOMORROW } from './reminders';
 
 /** The weekly review reminder carries this instead of an entry id. */
@@ -37,6 +38,12 @@ export function useNotificationActions(ready: boolean) {
         // A cancelled ticket's refund is due: open it to enter the amount.
         if (data?.kind === REFUND_NOTIFICATION && data.expenseId) {
           router.push({ pathname: '/expense/expense', params: { id: data.expenseId, mode: 'edit' } });
+          return;
+        }
+
+        // A Telegram post matched one of your keywords.
+        if (data?.kind === KEYWORD_NOTIFICATION) {
+          router.push('/telegram-alerts' as never);
           return;
         }
 

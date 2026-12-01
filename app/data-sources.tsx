@@ -17,6 +17,7 @@ import { syncSourcesNow } from '@/sources/sync';
 import { getSetting, setSetting } from '@/db/queries';
 import { getTelegramAutoSyncInterval, setTelegramAutoSyncInterval, getTelegramBridgeUrl, setTelegramBridgeUrl, DEFAULT_TELEGRAM_BRIDGE_URL } from '@/settings';
 import { onTelegramAutoSynced } from '@/sources/telegramAutoSync';
+import { KeywordAlertsRow } from '@/components/KeywordAlertsRow';
 import { shortDate, timeLabel } from '@/format';
 import { radius } from '@/expense/theme';
 
@@ -1151,6 +1152,7 @@ export default function DataSourcesScreen() {
         {/* Telegram Tab */}
         {tab === 'telegram' && (
           <>
+            <KeywordAlertsRow />
             {!addingTelegram ? (
               channels.length > 0 || telegramCount > 0 ? (
                 <Row style={{ gap: 8 }}>
