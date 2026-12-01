@@ -34,6 +34,11 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_keyword_hits_keyword ON telegram_keyword_hits (keyword);
 `;
 
+/** Tell the server (if server alerts are on) that the keywords changed. */
+function notifyServer() {
+  void import('./serverPush').then((m) => m.scheduleWatchSync()).catch(() => {});
+}
+
 let migrated = false;
 
 async function ready() {
@@ -101,6 +106,7 @@ export async function addKeywords(
     added += res.changes;
   }
   if (added > 0) await scanTelegramKeywords({ notify: false });
+  notifyServer();
   return added;
 }
 
@@ -117,12 +123,14 @@ export async function updateKeywordWindow(
   ]);
   await db.runAsync('DELETE FROM telegram_keyword_hits WHERE keyword = ?', [keyword]);
   await scanTelegramKeywords({ notify: false });
+  notifyServer();
 }
 
 export async function removeKeyword(keyword: string): Promise<void> {
   const db = await ready();
   await db.runAsync('DELETE FROM telegram_keywords WHERE keyword = ?', [keyword]);
   await db.runAsync('DELETE FROM telegram_keyword_hits WHERE keyword = ?', [keyword]);
+  notifyServer();
 }
 
 /**
@@ -195,6 +203,8 @@ async function ringAlert(hits: { hitId: string; keyword: string; channel: string
   try {
     const { getSetting } = await import('../db/queries');
     if ((await getSetting('telegram_keyword_alerts')) === 'off') return;
+    // With server alerts on, the server already sends this one; a second would double up.
+    if ((await getSetting('telegram_server_push')) === 'on') return;
     const perms = await Notifications.getPermissionsAsync();
     if (!perms.granted) return;
     if (Platform.OS === 'android') {
@@ -334,4 +344,37 @@ export async function getKeywordHit(id: string): Promise<KeywordHitDetail | null
     messageId: r.message_id,
     allKeywords: others.map((o) => o.keyword),
   };
+}
+
+/**
+ * What a server push opens: the post by channel and number. The post may not be
+ * on this phone yet, so the channel is synced first (which also matches the
+ * keywords), then the match is looked up. Returns the match id, or null.
+ */
+export async function resolveServerPost(channel: string, messageId: number): Promise<string | null> {
+  const db = await ready();
+  const handle = channel.replace(/^@/, '').toLowerCase();
+  const find = () =>
+    db.getFirstAsync<{ id: string }>(
+      `SELECT h.id FROM telegram_keyword_hits h
+       JOIN telegram_messages m ON m.id = h.message_row_id AND m.deleted = 0
+       LEFT JOIN telegram_channels c ON c.id = m.channel_id
+       WHERE m.message_id = ?
+         AND (LOWER(REPLACE(COALESCE(c.channel_username, ''), '@', '')) = ? OR LOWER(m.channel_id) = ?)
+       ORDER BY h.matched_at DESC LIMIT 1`,
+      [messageId, handle, handle]
+    );
+  const already = await find();
+  if (already) return already.id;
+
+  const row = await db.getFirstAsync<{ id: string }>(
+    "SELECT id FROM telegram_channels WHERE LOWER(REPLACE(channel_username, '@', '')) = ?",
+    [handle]
+  );
+  if (row) {
+    const { getSetting } = await import('../db/queries');
+    const { syncTelegramChannel } = await import('./telegram');
+    await syncTelegramChannel((await getSetting('telegram_bot_token')) || '', row.id).catch(() => 0);
+  }
+  return (await find())?.id ?? null;
 }

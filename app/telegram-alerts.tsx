@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getSetting, setSetting } from '@/db/queries';
 import { notificationsAllowed } from '@/reminders';
+import { disableServerPush, enableServerPush, serverPushWanted, type ServerPushState } from '@/sources/serverPush';
 import { dayEnd, dayStart, FOUND_IN_LABEL, groupByPost, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
 import { addDays, prettyDate, toStr, todayStr, fromStr } from '@/expense/dates';
 import {
@@ -103,6 +104,9 @@ export default function TelegramAlertsScreen() {
   const [alertsOn, setAlertsOn] = useState(true);
   const [notifyBlocked, setNotifyBlocked] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Instant alerts from the server (see src/sources/serverPush.ts).
+  const [serverState, setServerState] = useState<ServerPushState>('off');
+  const [serverBusy, setServerBusy] = useState(false);
   const [addWindow, setAddWindow] = useState<WindowDraft>(newWindow);
   const [editing, setEditing] = useState<Keyword | null>(null);
   const [editWindow, setEditWindow] = useState<WindowDraft>(newWindow);
@@ -117,6 +121,7 @@ export default function TelegramAlertsScreen() {
       ]);
       setKeywords(ks);
       setHits(hs);
+      setServerState((await serverPushWanted()) ? 'on' : 'off');
       setAlertsOn(setting !== 'off');
       setNotifyBlocked(!allowed);
       // Opening the screen is seeing them.
@@ -173,6 +178,34 @@ export default function TelegramAlertsScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const toggleServer = async () => {
+    if (serverBusy) return;
+    setServerBusy(true);
+    try {
+      if (serverState === 'on') {
+        await disableServerPush();
+        setServerState('off');
+      } else {
+        setServerState(await enableServerPush());
+      }
+    } catch (err) {
+      console.warn('Server alerts:', err);
+      setServerState('no-server');
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const serverText: Record<ServerPushState, string> = {
+    off: 'Off. Alerts come only when the app checks Telegram.',
+    on: 'On. The server checks your channels every minute and sends a notification, even with the app closed.',
+    'not-configured': 'This app has no backup server set up, so server alerts are not available.',
+    'signed-out': 'Sign in under More → Backup first, so the server knows which phone is yours.',
+    'no-permission': 'Notifications are blocked for this app. Allow them in your phone settings, then try again.',
+    'no-push': 'This install of the app cannot receive server notifications yet. It needs the newest app install.',
+    'no-server': 'The server part is not ready yet (its tables or function are missing). See the setup steps.',
   };
 
   const toggleAlerts = async () => {
@@ -263,6 +296,27 @@ export default function TelegramAlertsScreen() {
             Notifications are turned off for this app in your phone settings, so matches only show here.
           </T>
         ) : null}
+        <View style={[styles.serverBox, { borderColor: serverState === 'on' ? c.accent : c.line }]}>
+          <Pressable
+            onPress={() => void toggleServer()}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: serverState === 'on' }}
+            style={({ pressed }) => [styles.checkRow, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <View style={[styles.box, { borderColor: serverState === 'on' ? c.accent : c.border, backgroundColor: serverState === 'on' ? c.accent : 'transparent' }]}>
+              {serverState === 'on' ? <Ionicons name="checkmark" size={15} color={c.inkText} /> : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <T size={15} weight="600">Instant alerts from the server</T>
+              <T size={13} sub>About a minute after a post, even with the app closed.</T>
+            </View>
+            {serverBusy ? <ActivityIndicator color={c.accent} /> : null}
+          </Pressable>
+          <T size={12} style={{ color: serverState === 'on' ? c.accent : serverState === 'off' ? c.sub : c.warn, lineHeight: 17 }}>
+            {serverText[serverState]}
+          </T>
+        </View>
+
         <T size={12} sub>
           Checked each time Telegram syncs, which happens every few minutes while the app is open and when you come back to it.
         </T>
@@ -376,6 +430,7 @@ const styles = StyleSheet.create({
   status: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, overflow: 'hidden', paddingBottom: 24 },
+  serverBox: { borderWidth: 1, borderRadius: radius.md, padding: 12, gap: 4 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hit: { borderRadius: radius.lg, borderWidth: 1, padding: 14 },

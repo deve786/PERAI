@@ -9,6 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
+import { buildPush, contains as serverContains, matchPost, parsePosts, type Keyword as ServerKeyword } from '../supabase/functions/telegram-keyword-push/index';
 import { matchShopRule, shopFor, suggestRuleText } from '../src/expense/shopRulesLogic';
 import { autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
@@ -2938,6 +2939,29 @@ section('shop rules');
   check('an empty shop is filled from the rule', shopFor('', rules, 'lulu') === 'Lulu Hypermarket' && shopFor('  ', rules, 'lulu') === 'Lulu Hypermarket');
   check('no rule, no shop', shopFor('', rules, 'petrol') === '');
   check('a rule is suggested from the title, trimmed and capped', suggestRuleText('  YAASEEN   RUVAGE ') === 'YAASEEN RUVAGE' && suggestRuleText('x'.repeat(80)).length === 40);
+}
+
+section('telegram keyword push (server)');
+{
+  const page = `<div class="x"></div>
+<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="PortNews/41"><div class="tgme_widget_message_text js-message_text">Ship &amp; <b>cargo</b> list<br/>Kochi 6pm</div><a class="tgme_widget_message_date"><time datetime="2026-12-01T09:30:00+00:00"></time></a></div></div>
+<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message" data-post="PortNews/42"><a class="tgme_widget_message_photo_wrap" style="background-image:url('https://cdn.example/a.jpg')"></a><div class="tgme_widget_message_document_title">Sailing-list.pdf</div><a class="tgme_widget_message_date"><time datetime="2026-12-01T09:45:00+00:00"></time></a></div></div>`;
+  const posts = parsePosts(page);
+  check('reads each post with its number, time and text', posts.length === 2 && posts[0].id === 41 && posts[0].date.startsWith('2026-12-01T09:30') && posts[0].text === 'Ship & cargo list\nKochi 6pm');
+  check('reads a photo and an attached file name', posts[1].photos.join() === 'https://cdn.example/a.jpg' && posts[1].docTitle === 'Sailing-list.pdf');
+  const kw = (keyword: string, o: Partial<ServerKeyword> = {}): ServerKeyword => ({ keyword, starts_at: null, ends_at: null, created_at: '2026-12-01T09:00:00+00:00', ...o });
+  check('a keyword in the text matches, any case', matchPost(posts[0], [kw('CARGO')]).map((h) => h.keyword).join() === 'CARGO');
+  check('a keyword in the attached file name matches', matchPost(posts[1], [kw('sailing')])[0]?.where === 'file');
+  check('a keyword in the text read from a photo matches', matchPost(posts[1], [kw('agatti')], 'MV Kavaratti to AGATTI')[0]?.where === 'photo');
+  check('no match gives nothing', matchPost(posts[0], [kw('petrol')]).length === 0);
+  check('a post before the keyword was set is not an alert', matchPost(posts[0], [kw('cargo', { created_at: '2026-12-01T12:00:00+00:00' })]).length === 0);
+  check('a few minutes of clock difference are forgiven', matchPost(posts[0], [kw('cargo', { created_at: '2026-12-01T09:38:00+00:00' })]).length === 1);
+  check('a post outside the keyword dates is ignored', matchPost(posts[0], [kw('cargo', { ends_at: '2026-11-30T23:59:59+00:00' })]).length === 0);
+  check('a word only inside a link does not match', !serverContains('see https://x.y/cargo.pdf', 'cargo'));
+  const push = buildPush('PortNews', posts[0], matchPost(posts[0], [kw('cargo'), kw('Kochi')]));
+  check('one push per post, naming every keyword', push.title === '“cargo”, “Kochi” in PortNews');
+  check('the push carries what the app needs to open the post', push.data.kind === 'telegram-keyword' && push.data.channel === 'PortNews' && push.data.messageId === 41 && push.data.source === 'server');
+  check('the push body says where it was found', push.body.startsWith('In the message:'));
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Share, StyleS
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { FOUND_IN_LABEL, highlightParts, postLink, splitPost, type FoundIn } from '@/sources/keywordLogic';
-import { getKeywordHit, type KeywordHitDetail } from '@/sources/telegramKeywords';
+import { getKeywordHit, resolveServerPost, type KeywordHitDetail } from '@/sources/telegramKeywords';
 import { fullDateLabel, timeLabel } from '@/format';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Card, Empty, Row, Screen, T, TopBar } from '@/expense/ui';
@@ -31,7 +31,15 @@ export default function TelegramAlertScreen() {
     useCallback(() => {
       let live = true;
       setLoading(true);
-      getKeywordHit(String(id))
+      // A server push opens as "post:<channel>:<number>": find the match, fetching the post first if need be.
+      const key = String(id);
+      const lookup = key.startsWith('post:')
+        ? (() => {
+            const [, channel, num] = key.split(':');
+            return resolveServerPost(channel, Number(num)).then((hitId) => (hitId ? getKeywordHit(hitId) : null));
+          })()
+        : getKeywordHit(key);
+      lookup
         .then((h) => {
           if (live) setHit(h);
         })

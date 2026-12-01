@@ -34,6 +34,7 @@ import { startWidgetSync } from '@/widget/widgetSync';
 import { useSync as useExpenseSync } from '@/expense/sync/useSync';
 import { startTelegramAutoSync } from '@/sources/telegramAutoSync';
 import { startAutoEntries } from '@/expense/autoEntriesDb';
+import { refreshServerPush } from '@/sources/serverPush';
 import { applyBackgroundSync } from '@/sources/telegramBackground';
 import { getTelegramAutoSyncInterval } from '@/settings';
 
@@ -70,6 +71,10 @@ export default function RootLayout() {
   useEffect(() => (dbReady ? startTelegramAutoSync() : undefined), [dbReady]);
   // Monthly salary and SIP entries that have come due are added as the app opens.
   useEffect(() => (dbReady ? startAutoEntries() : undefined), [dbReady]);
+  // Server alerts: keep this phone's push address and the watch lists current.
+  useEffect(() => {
+    if (dbReady) void refreshServerPush().catch(() => {});
+  }, [dbReady]);
   // And the same checks while the app is closed, where this install supports it.
   useEffect(() => {
     if (!dbReady) return;

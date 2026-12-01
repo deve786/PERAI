@@ -1158,6 +1158,7 @@ export async function savePublicTelegramChannel(
 export async function addTelegramChannel(botToken: string, channelUsername: string): Promise<TelegramChannel> {
   const channel = await addTelegramChannelOnly(botToken, channelUsername);
   await scanForKeywords();
+  void import('./serverPush').then((m) => m.scheduleWatchSync()).catch(() => {});
   return channel;
 }
 
@@ -1402,6 +1403,7 @@ export async function deleteTelegramChannel(id: string): Promise<void> {
   }
 
   await db.runAsync('DELETE FROM telegram_channels WHERE id = ?', [id]);
+  void import('./serverPush').then((m) => m.scheduleWatchSync()).catch(() => {});
 
   if (isConfigured()) {
     try {

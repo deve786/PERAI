@@ -34,6 +34,9 @@ export function useNotificationActions(ready: boolean) {
           expenseId?: string;
           kind?: string;
           hitId?: string | null;
+          source?: string;
+          channel?: string;
+          messageId?: number;
         };
 
         // A cancelled ticket's refund is due: open it to enter the amount.
@@ -46,7 +49,10 @@ export function useNotificationActions(ready: boolean) {
         // A Telegram post matched one of your keywords: open that post, or
         // the list when the alert covered several.
         if (data?.kind === KEYWORD_NOTIFICATION) {
-          if (data.hitId) router.push(`/telegram-alert/${data.hitId}` as never);
+          // From the server: the post is found (and fetched if need be) by channel and number.
+          if (data.source === 'server' && data.channel && data.messageId) {
+            router.push(`/telegram-alert/post:${data.channel}:${data.messageId}` as never);
+          } else if (data.hitId) router.push(`/telegram-alert/${data.hitId}` as never);
           else router.push('/telegram-alerts' as never);
           return;
         }
