@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.51.0',
+    build: 204,
+    type: 'build',
+    date: '2026-12-01',
+    time: '12:46 PM',
+    highlights: [
+      'Instant Telegram keyword alerts from the server (push notifications)',
+    ],
+  },
+  {
     version: '1.50.1',
     build: 203,
     type: 'ota',
