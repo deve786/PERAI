@@ -216,8 +216,12 @@ export default function PassbookScreen() {
       />
       <ConfirmDialog
         visible={removing !== null}
-        title="Delete this withdrawal?"
-        message="The money goes back into the bank and comes out of the cash wallet."
+        title={removing?.category === 'SIP' ? 'Delete this SIP instalment?' : 'Delete this withdrawal?'}
+        message={
+          removing?.category === 'SIP'
+            ? 'The money goes back into the bank and comes out of the fund, and its invested amount drops by the same. The SIP still runs next month.'
+            : 'The money goes back into the bank and comes out of the cash wallet.'
+        }
         onCancel={() => setRemoving(null)}
         onConfirm={async () => {
           const id = removing?.id.replace('xfer-', '');

@@ -9,6 +9,7 @@ export {
   computeNetWorth,
 } from './accountsLogic';
 import { type AccountType, type AccountItem, type NetWorthSummary, computeNetWorth } from './accountsLogic';
+import { stockAfterSip } from './autoLogic';
 
 const nowIso = () => new Date().toISOString();
 
@@ -119,6 +120,25 @@ export async function adjustAccountBalance(id: string, delta: number): Promise<v
   await db.runAsync(
     'UPDATE accounts SET balance = balance + ?, updated_at = ?, dirty = 1 WHERE id = ? AND deleted = 0',
     delta,
+    nowIso(),
+    id
+  );
+}
+
+/**
+ * Puts money into a stock or fund (negative takes it back out): its value and
+ * the amount invested go up together, so it is not counted as a profit.
+ */
+export async function addToStock(id: string, amount: number): Promise<void> {
+  if (!id || !amount) return;
+  const fund = await getAccount(id);
+  if (!fund) return;
+  const next = stockAfterSip({ balance: fund.balance, invested: fund.invested }, amount);
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE accounts SET balance = ?, invested = ?, updated_at = ?, dirty = 1 WHERE id = ?',
+    next.balance,
+    next.invested,
     nowIso(),
     id
   );

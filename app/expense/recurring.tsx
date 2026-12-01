@@ -2,11 +2,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { METHODS, addRecurring, deleteRecurring, listCategories, listRecurring, type Category, type Recurring } from '@/expense/db';
+import { METHODS, addRecurring, deleteRecurring, listCategories, listRecurring, listRecurringBanks, type Category, type Recurring } from '@/expense/db';
+import { listAccounts, type AccountItem } from '@/expense/accountsDb';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Button, Card, Chip, ConfirmDialog, Field, Label, ListCard, Money, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
 
 const METHOD_OPTIONS = METHODS.map((m) => ({ key: m as string, label: m }));
+
+function bankName(a: AccountItem | undefined) {
+  return a ? (a.institution || '').trim() || a.name : 'a bank';
+}
 
 /** 1 → "1st", 22 → "22nd", 13 → "13th". */
 function ordinal(n: number) {
@@ -31,8 +36,16 @@ export default function RecurringScreen() {
   const [catId, setCatId] = useState<string | null>(null);
   const [method, setMethod] = useState<string>('UPI');
   const [toRemove, setToRemove] = useState<Recurring | null>(null);
+  const [banks, setBanks] = useState<AccountItem[]>([]);
+  const [bankOf, setBankOf] = useState<Record<string, string>>({});
+  // The bank a new bill comes out of; null means none, so no balance changes.
+  const [bankId, setBankId] = useState<string | null>(null);
 
-  const load = useCallback(async () => setList(await listRecurring()), []);
+  const load = useCallback(async () => {
+    setList(await listRecurring());
+    setBankOf(await listRecurringBanks());
+    setBanks(await listAccounts({ type: 'bank' }));
+  }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
   useEffect(() => {
     listCategories().then((cs) => { setCats(cs); if (cs.length) setCatId(cs[0].id); });
@@ -49,7 +62,7 @@ export default function RecurringScreen() {
 
   async function add() {
     if (!valid || catId === null) return;
-    await addRecurring({ amount: amt, category_id: catId, note: note.trim(), method, day: d });
+    await addRecurring({ amount: amt, category_id: catId, note: note.trim(), method, day: d }, method === 'Cash' ? null : bankId);
     setAmount(''); setNote(''); setDay('1');
     load();
   }
@@ -90,7 +103,7 @@ export default function RecurringScreen() {
                 >
                   <View style={{ flex: 1 }}>
                     <T size={16} weight="700" numberOfLines={1}>{r.note || r.cat_name}</T>
-                    <T size={13} sub style={{ marginTop: 1 }}>{r.cat_name} · day {r.day} · {r.method}</T>
+                    <T size={13} sub style={{ marginTop: 1 }}>{r.cat_name} · day {r.day} · {r.method}{bankOf[r.id] ? ` · from ${bankName(banks.find((b) => b.id === bankOf[r.id]))}` : ''}</T>
                   </View>
                   <Money value={r.amount} size={15} weight="600" />
                   <Pressable
@@ -168,6 +181,19 @@ export default function RecurringScreen() {
 
           <Label>Paid with</Label>
           <Segmented options={METHOD_OPTIONS} value={method} onChange={setMethod} />
+          {method !== 'Cash' && banks.length > 0 ? (
+            <View style={{ marginTop: 14 }}>
+              <Label>Paid from which bank</Label>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {banks.map((b) => (
+                  <Chip key={b.id} label={bankName(b)} active={bankId === b.id} onPress={() => setBankId(bankId === b.id ? null : b.id)} />
+                ))}
+              </View>
+              <T size={13} sub style={{ marginTop: 2 }}>
+                {bankId ? 'Each month the amount is taken from this bank’s balance.' : 'No bank picked, so no balance changes.'}
+              </T>
+            </View>
+          ) : null}
 
           <Button title="Add recurring bill" onPress={add} disabled={!valid} style={{ marginTop: 18 }} />
         </Card>

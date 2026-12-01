@@ -565,6 +565,13 @@ async function init() {
 
 /** Create entries for any recurring expense whose day has arrived, backfilling up to 12 missed months if unopened. */
 async function generateRecurring(db: SQLite.SQLiteDatabase) {
+  // Which bank each bill is paid from. On this phone only, like account balances.
+  await db.execAsync('CREATE TABLE IF NOT EXISTS recurring_bank (recurring_id TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL)');
+  const banks = new Map(
+    (await db.getAllAsync<{ recurring_id: string; account_id: string }>('SELECT recurring_id, account_id FROM recurring_bank')).map(
+      (b) => [b.recurring_id, b.account_id]
+    )
+  );
   const today = todayStr();
   const currentYm = ymKey(today);
   const dayNow = Number(today.slice(8, 10));
@@ -580,10 +587,16 @@ async function generateRecurring(db: SQLite.SQLiteDatabase) {
 
       if (ym < currentYm || dayNow >= day) {
         const date = `${ym}-${String(day).padStart(2, '0')}`;
+        // A bill with a bank takes its amount from that bank's balance.
+        const bankId = banks.get(r.id) ?? null;
         await db.runAsync(
-          'INSERT INTO expenses (id, amount, category_id, date, note, method, recurring_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          uuid(), r.amount, r.category_id, date, r.note, r.method, r.id, nowIso()
+          'INSERT INTO expenses (id, amount, category_id, date, note, method, recurring_id, account_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          uuid(), r.amount, r.category_id, date, r.note, r.method, r.id, bankId, nowIso()
         );
+        if (bankId) {
+          const { adjustAccountBalance } = await import('./accountsDb');
+          await adjustAccountBalance(bankId, -r.amount);
+        }
         await db.runAsync('UPDATE recurring SET last_ym = ?, updated_at = ?, dirty = 1 WHERE id = ?', ym, nowIso(), r.id);
       } else {
         break;
@@ -1183,14 +1196,39 @@ export async function listRecurring() {
      WHERE r.deleted = 0 ORDER BY r.day`
   );
 }
-export async function addRecurring(r: Omit<Recurring, 'id' | 'last_ym' | 'cat_name'>) {
+export async function addRecurring(r: Omit<Recurring, 'id' | 'last_ym' | 'cat_name'>, bankId: string | null = null) {
   const db = await getDb();
+  const id = uuid();
   await db.runAsync(
     'INSERT INTO recurring (id, amount, category_id, note, method, day, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    uuid(), r.amount, r.category_id, r.note, r.method, r.day, nowIso()
+    id, r.amount, r.category_id, r.note, r.method, r.day, nowIso()
   );
+  // The bank is set before the first run, so the first instalment already comes out of it.
+  if (bankId) await setRecurringBank(id, bankId);
   await generateRecurring(db);
 }
+/** Choose (or clear) the bank a recurring bill is paid from. */
+export async function setRecurringBank(recurringId: string, accountId: string | null) {
+  const db = await getDb();
+  await db.execAsync('CREATE TABLE IF NOT EXISTS recurring_bank (recurring_id TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL)');
+  if (accountId) {
+    await db.runAsync(
+      'INSERT INTO recurring_bank (recurring_id, account_id) VALUES (?, ?) ON CONFLICT(recurring_id) DO UPDATE SET account_id = excluded.account_id',
+      recurringId, accountId
+    );
+  } else {
+    await db.runAsync('DELETE FROM recurring_bank WHERE recurring_id = ?', recurringId);
+  }
+}
+
+/** recurring id → bank account id, for the bills that have one. */
+export async function listRecurringBanks(): Promise<Record<string, string>> {
+  const db = await getDb();
+  await db.execAsync('CREATE TABLE IF NOT EXISTS recurring_bank (recurring_id TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL)');
+  const rows = await db.getAllAsync<{ recurring_id: string; account_id: string }>('SELECT recurring_id, account_id FROM recurring_bank');
+  return Object.fromEntries(rows.map((r) => [r.recurring_id, r.account_id]));
+}
+
 export async function deleteRecurring(id: string) {
   const db = await getDb();
   await db.runAsync('UPDATE recurring SET deleted = 1, updated_at = ?, dirty = 1 WHERE id = ?', nowIso(), id);

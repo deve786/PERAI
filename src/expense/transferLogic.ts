@@ -1,6 +1,6 @@
 import type { PassbookEntry } from './passbookLogic';
 
-/** Money moved from one of your own accounts to another — today, a cash withdrawal at an ATM. */
+/** Money moved from one of your own accounts to another: a cash withdrawal at an ATM, or an SIP instalment into a fund. */
 export interface Transfer {
   id: string;
   date: string; // YYYY-MM-DD
@@ -9,6 +9,8 @@ export interface Transfer {
   amount: number;
   note: string;
   created_at: string;
+  /** 'atm' (a cash withdrawal) or 'sip' (an instalment into a fund). Older rows have none and are withdrawals. */
+  kind?: 'atm' | 'sip' | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -49,16 +51,17 @@ export function transferEntries(
     const to = nameOf(t.to_account_id);
     const fromLabel = (from.institution || '').trim() || from.name;
     const toLabel = (to.institution || '').trim() || to.name;
+    const sip = t.kind === 'sip';
     const base = {
       date: t.date,
       amount: t.amount,
       netAmount: t.amount,
-      title: 'ATM withdrawal',
+      title: sip ? `SIP · ${toLabel}` : 'ATM withdrawal',
       subtitle: t.note ? `${fromLabel} → ${toLabel} · ${t.note}` : `${fromLabel} → ${toLabel}`,
-      category: 'ATM withdrawal',
-      categoryIcon: 'cash-outline',
-      categoryColor: '#5B7F95',
-      method: 'ATM',
+      category: sip ? 'SIP' : 'ATM withdrawal',
+      categoryIcon: sip ? 'trending-up-outline' : 'cash-outline',
+      categoryColor: sip ? '#7159C4' : '#5B7F95',
+      method: sip ? 'SIP' : 'ATM',
       updatedAt: t.created_at,
     };
     if (!accountId) {

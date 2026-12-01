@@ -33,6 +33,7 @@ import { useShareIntentCapture } from '@/useShareIntentCapture';
 import { startWidgetSync } from '@/widget/widgetSync';
 import { useSync as useExpenseSync } from '@/expense/sync/useSync';
 import { startTelegramAutoSync } from '@/sources/telegramAutoSync';
+import { startAutoEntries } from '@/expense/autoEntriesDb';
 import { applyBackgroundSync } from '@/sources/telegramBackground';
 import { getTelegramAutoSyncInterval } from '@/settings';
 
@@ -67,6 +68,8 @@ export default function RootLayout() {
   useEffect(() => (dbReady ? startOverdueSweep() : undefined), [dbReady]);
   useEffect(() => (dbReady ? startWidgetSync() : undefined), [dbReady]);
   useEffect(() => (dbReady ? startTelegramAutoSync() : undefined), [dbReady]);
+  // Monthly salary and SIP entries that have come due are added as the app opens.
+  useEffect(() => (dbReady ? startAutoEntries() : undefined), [dbReady]);
   // And the same checks while the app is closed, where this install supports it.
   useEffect(() => {
     if (!dbReady) return;

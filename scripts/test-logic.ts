@@ -9,6 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
+import { autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
@@ -2882,6 +2883,41 @@ section('telegram sync interval');
   check('a longer wait is kept as set', backgroundMinutes(45) === 45 && backgroundMinutes(60) === 60);
   check('Off turns background checks off too', backgroundMinutes(0) === null);
   check('intervals read as a person says them', intervalLabel(1) === '1 minute' && intervalLabel(5) === '5 minutes' && intervalLabel(60) === '1 hour' && intervalLabel(90) === '1 hour 30 minutes' && intervalLabel(0) === 'Off');
+}
+
+section('automatic monthly entries');
+{
+  check('the 5th falls on the 5th', dateInMonth(5, '2026-12') === '2026-12-05');
+  check('the 31st becomes the last day of a short month', dateInMonth(31, '2026-04') === '2026-04-30' && dateInMonth(31, '2026-02') === '2026-02-28' && dateInMonth(31, '2028-02') === '2028-02-29');
+  check('a day still ahead starts this month', firstMonth(20, '2026-12-05') === '2026-12');
+  check('today counts as still ahead', firstMonth(5, '2026-12-05') === '2026-12');
+  check('a day already gone starts next month, so nothing doubles', firstMonth(1, '2026-12-05') === '2027-01');
+  check('across the year end', monthAfter('2026-12') === '2027-01' && monthBefore('2027-01') === '2026-12');
+  const due = (o: Partial<Parameters<typeof dueMonths>[0]>) => dueMonths({ startYm: '2026-10', lastYm: null, day: 5, today: '2026-12-05', ...o }).map((d) => d.date).join();
+  check('every month since the start, once its day has come', due({}) === '2026-10-05,2026-11-05,2026-12-05');
+  check('this month waits for its day', due({ today: '2026-12-04' }) === '2026-10-05,2026-11-05');
+  check('nothing again for a month already posted', due({ lastYm: '2026-12' }) === '');
+  check('only the months after the last one posted', due({ lastYm: '2026-10' }) === '2026-11-05,2026-12-05');
+  check('a start in the future posts nothing yet', due({ startYm: '2027-01' }) === '');
+  check('a long gap catches up at most 12 months', dueMonths({ startYm: '2024-01', lastYm: null, day: 1, today: '2026-12-10' }).length === 12);
+  check('a salary on the 31st lands on the last day each month', dueMonths({ startYm: '2026-01', lastYm: null, day: 31, today: '2026-03-31' }).map((d) => d.date).join() === '2026-01-31,2026-02-28,2026-03-31');
+  check('next date: this month if its day is ahead', nextDate({ startYm: '2026-12', lastYm: null, day: 20, today: '2026-12-05' }) === '2026-12-20');
+  check('next date: after the last one posted', nextDate({ startYm: '2026-10', lastYm: '2026-12', day: 5, today: '2026-12-06' }) === '2027-01-05');
+  check('next date: a start still ahead', nextDate({ startYm: '2027-02', lastYm: null, day: 3, today: '2026-12-05' }) === '2027-02-03');
+  check('ordinals', ordinal(1) === '1st' && ordinal(2) === '2nd' && ordinal(3) === '3rd' && ordinal(11) === '11th' && ordinal(12) === '12th' && ordinal(21) === '21st' && ordinal(22) === '22nd' && ordinal(30) === '30th');
+  check('an SIP raises value and invested together', JSON.stringify(stockAfterSip({ balance: 12000, invested: 10000 }, 5000)) === '{"balance":17000,"invested":15000}');
+  check('a fund with no invested figure counts its value as invested', JSON.stringify(stockAfterSip({ balance: 8000, invested: null }, 2000)) === '{"balance":10000,"invested":10000}');
+  check('taking an instalment back reverses it', JSON.stringify(stockAfterSip({ balance: 17000, invested: 15000 }, -5000)) === '{"balance":12000,"invested":10000}');
+  const sipT = { id: 's1', date: '2026-12-05', from_account_id: 'b', to_account_id: 'f', amount: 5000, note: 'Monthly SIP', created_at: '2026-12-05T10:00:00Z', kind: 'sip' as const };
+  const sipNames = (id: string) => (id === 'b' ? { name: 'Savings', institution: 'HDFC' } : { name: 'Nifty Index Fund' });
+  const sipBank = transferEntries([sipT], sipNames, 'b')[0];
+  const sipFund = transferEntries([sipT], sipNames, 'f')[0];
+  check('an SIP shows in the bank as money out, named for the fund', sipBank.type === 'out' && sipBank.title === 'SIP · Nifty Index Fund' && sipBank.category === 'SIP');
+  check('and in the fund as money in', sipFund.type === 'in');
+  check('in the all-accounts view it is neutral', transferEntries([sipT], sipNames, null)[0].neutral === true);
+  check('an older transfer with no kind is still a withdrawal', transferEntries([{ ...sipT, kind: undefined }], sipNames, 'b')[0].title === 'ATM withdrawal');
+  check('an SIP needs a fund and a bank', autoProblem({ kind: 'sip', amount: 500, day: 5, hasBank: true, hasFund: false }) !== null && autoProblem({ kind: 'sip', amount: 500, day: 5, hasBank: false, hasFund: true }) !== null);
+  check('a salary needs only an amount and a day', autoProblem({ kind: 'income', amount: 50000, day: 1, hasBank: false, hasFund: false }) === null && autoProblem({ kind: 'income', amount: 0, day: 1, hasBank: true, hasFund: false }) !== null && autoProblem({ kind: 'income', amount: 10, day: 32, hasBank: true, hasFund: false }) !== null);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
