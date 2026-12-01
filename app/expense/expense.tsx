@@ -17,6 +17,8 @@ import {
 import { listAccounts, type AccountItem } from '@/expense/accountsDb';
 import { PlacePicker } from '@/expense/PlacePicker';
 import { ShopPicker } from '@/expense/ShopPicker';
+import { listShopRules, saveShopRule, type ShopRule } from '@/expense/shopRules';
+import { matchShopRule, suggestRuleText } from '@/expense/shopRulesLogic';
 import { fromStr, monthName, prettyDate, toStr, todayStr } from '@/expense/dates';
 import { noteBudgetCrossing } from '@/expense/budgetAlerts';
 import { fmtMoney } from '@/expense/stats';
@@ -111,6 +113,11 @@ export default function ExpenseForm() {
   const [place, setPlace] = useState('');
   const [placeDraft, setPlaceDraft] = useState('');
   const [shop, setShop] = useState('');
+  // Shop rules (note text → shop). The shop fills in from these while it is still untouched.
+  const [shopRules, setShopRules] = useState<ShopRule[]>([]);
+  const shopAuto = useRef<string | null>(null); // the rule text the shop was filled from
+  const shopTouched = useRef(false);
+  const [ruleSaved, setRuleSaved] = useState(false);
   const [savedUsers, setSavedUsers] = useState<TaggedUser[]>([]);
   const [showNewUserInput, setShowNewUserInput] = useState(false);
   const [newUserName, setNewUserName] = useState('');
@@ -143,9 +150,10 @@ export default function ExpenseForm() {
 
   useEffect(() => {
     (async () => {
-      const [cs, users, accounts, types] = await Promise.all([
-        listCategories(), listTaggedUsers(), listAccounts({ type: 'bank' }), listTicketTypes(),
+      const [cs, users, accounts, types, rules] = await Promise.all([
+        listCategories(), listTaggedUsers(), listAccounts({ type: 'bank' }), listTicketTypes(), listShopRules().catch(() => []),
       ]);
+      setShopRules(rules);
       setCats(cs);
       setSavedUsers(users);
       setBankAccounts(accounts);
@@ -281,8 +289,31 @@ export default function ExpenseForm() {
     }
   }
 
+  /** Fill the shop from a rule while the shop has not been chosen by hand. Only for a new expense. */
+  function applyShopRule(nextNote: string, nextNotes: string) {
+    if (editId || shopTouched.current) return;
+    const rule = matchShopRule(shopRules, nextNote, nextNotes);
+    if (rule) {
+      shopAuto.current = rule.match_text;
+      setShop(rule.shop);
+    } else if (shopAuto.current) {
+      // The text that matched is gone: take the automatic shop back out.
+      shopAuto.current = null;
+      setShop('');
+    }
+  }
+
+  /** The shop box changed by hand: from here the rules leave it alone. */
+  function onPickShop(v: string) {
+    shopTouched.current = true;
+    shopAuto.current = null;
+    setRuleSaved(false);
+    setShop(v);
+  }
+
   function onChangeNote(t: string) {
     setNote(t);
+    applyShopRule(t, notes);
     aiSeq.current += 1;
     if (aiDebounce.current) clearTimeout(aiDebounce.current);
     aiDebounce.current = null;
@@ -1122,7 +1153,31 @@ export default function ExpenseForm() {
                 </View>
               ) : null}
 
-              <ShopPicker value={shop} onChange={setShop} />
+              <ShopPicker value={shop} onChange={onPickShop} />
+              {shopAuto.current && shop ? (
+                <T size={13} sub style={{ marginTop: 6 }}>
+                  Shop filled in from your rule for “{shopAuto.current}”. Change it if it is wrong.
+                </T>
+              ) : null}
+              {/* After choosing a shop by hand, offer to remember it for this name. */}
+              {!editId && shopTouched.current && shop.trim() && suggestRuleText(note) && !ruleSaved
+                && !matchShopRule(shopRules, note, notes) ? (
+                <Pressable
+                  onPress={async () => {
+                    await saveShopRule({ matchText: suggestRuleText(note), shop });
+                    setShopRules(await listShopRules());
+                    setRuleSaved(true);
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, marginTop: 4, opacity: pressed ? 0.6 : 1 })}
+                >
+                  <Ionicons name="bookmark-outline" size={16} color={c.accent} />
+                  <T size={13} weight="600" style={{ color: c.accent }}>
+                    Always use “{shop.trim()}” when the note has “{suggestRuleText(note)}”
+                  </T>
+                </Pressable>
+              ) : null}
+              {ruleSaved ? <T size={13} sub style={{ marginTop: 6 }}>Saved. Next time the shop fills in by itself.</T> : null}
               <PlacePicker value={place} onChange={setPlace} onDraft={setPlaceDraft} />
 
               <Label style={{ marginTop: 20 }}>Person</Label>
@@ -1205,7 +1260,7 @@ export default function ExpenseForm() {
               <Field
                 label="Notes"
                 value={notes}
-                onChangeText={setNotes}
+                onChangeText={(t) => { setNotes(t); applyShopRule(note, t); }}
                 placeholder="Any extra detail"
                 multiline
                 containerStyle={{ marginTop: 20, marginBottom: 0 }}

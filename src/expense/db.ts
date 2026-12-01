@@ -737,7 +737,13 @@ export async function saveExpense(e: Omit<Expense, 'id' | 'recurring_id'> & { id
   if (place) {
     await findOrCreateTaggedPlace(place);
   }
-  const shop = (e.shop ?? '').trim();
+  let shop = (e.shop ?? '').trim();
+  // A new expense with no shop: use the rule for its note, so it never has to be picked each time.
+  // (An expense being edited keeps what you left, even a cleared shop.)
+  if (!shop && !e.id) {
+    const { findShopRule } = await import('./shopRules');
+    shop = (await findShopRule(e.note ?? '', e.notes ?? '').catch(() => null))?.shop.trim() ?? '';
+  }
   const accountId = e.account_id || null;
   const peopleCount = e.people_count ?? null;
   const subCategory = (e.sub_category ?? '').trim();

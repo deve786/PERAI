@@ -9,6 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
+import { matchShopRule, shopFor, suggestRuleText } from '../src/expense/shopRulesLogic';
 import { autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
@@ -2918,6 +2919,25 @@ section('automatic monthly entries');
   check('an older transfer with no kind is still a withdrawal', transferEntries([{ ...sipT, kind: undefined }], sipNames, 'b')[0].title === 'ATM withdrawal');
   check('an SIP needs a fund and a bank', autoProblem({ kind: 'sip', amount: 500, day: 5, hasBank: true, hasFund: false }) !== null && autoProblem({ kind: 'sip', amount: 500, day: 5, hasBank: false, hasFund: true }) !== null);
   check('a salary needs only an amount and a day', autoProblem({ kind: 'income', amount: 50000, day: 1, hasBank: false, hasFund: false }) === null && autoProblem({ kind: 'income', amount: 0, day: 1, hasBank: true, hasFund: false }) !== null && autoProblem({ kind: 'income', amount: 10, day: 32, hasBank: true, hasFund: false }) !== null);
+}
+
+section('shop rules');
+{
+  const rules = [
+    { match_text: 'yaaseen', shop: 'Yaaseen Stores' },
+    { match_text: 'yaaseen ruvage', shop: 'Ruvage Bakery' },
+    { match_text: 'lulu', shop: 'Lulu Hypermarket' },
+  ];
+  check('a note containing the text gets that shop, any case', matchShopRule(rules, 'Paid to LULU Mall')?.shop === 'Lulu Hypermarket');
+  check('the notes field counts too', matchShopRule(rules, 'GPay', 'to lulu')?.shop === 'Lulu Hypermarket');
+  check('the longest matching text wins', matchShopRule(rules, 'YAASEEN RUVAGE')?.shop === 'Ruvage Bakery');
+  check('no match gives nothing', matchShopRule(rules, 'Petrol') === null && matchShopRule(rules, '') === null);
+  check('an empty rule text never matches', matchShopRule([{ match_text: '  ', shop: 'X' }], 'anything') === null);
+  check('a rule with no shop is ignored', matchShopRule([{ match_text: 'lulu', shop: ' ' }], 'lulu') === null);
+  check('a shop already set is never replaced', shopFor('My Shop', rules, 'lulu') === 'My Shop');
+  check('an empty shop is filled from the rule', shopFor('', rules, 'lulu') === 'Lulu Hypermarket' && shopFor('  ', rules, 'lulu') === 'Lulu Hypermarket');
+  check('no rule, no shop', shopFor('', rules, 'petrol') === '');
+  check('a rule is suggested from the title, trimmed and capped', suggestRuleText('  YAASEEN   RUVAGE ') === 'YAASEEN RUVAGE' && suggestRuleText('x'.repeat(80)).length === 40);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
