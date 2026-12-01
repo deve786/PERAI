@@ -48,6 +48,11 @@ const ACCOUNT_TYPES: { key: AccountType; label: string }[] = [
   { key: 'other', label: 'Other' },
 ];
 
+const STOCK_KINDS: { key: 'holding' | 'sip'; label: string }[] = [
+  { key: 'holding', label: 'Stock / fund' },
+  { key: 'sip', label: 'Monthly SIP' },
+];
+
 const PROFIT_KINDS = [
   { key: 'Profit', label: 'Profit' },
   { key: 'Loss', label: 'Loss' },
@@ -75,6 +80,8 @@ export function AccountModal({
   // The monthly SIP for a stock, saved with it.
   const [sip, setSip] = useState<SipDraft>(emptySip);
   const [sipEntry, setSipEntry] = useState<AutoEntry | null>(null);
+  // true: a Monthly SIP, with only the fields an SIP needs. false: a holding, with the full form.
+  const [sipMode, setSipMode] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -89,6 +96,7 @@ export function AccountModal({
   // number never takes money from anywhere. Profit is typed separately and
   // never touches a bank — it's on paper until sold.
   const isStock = accType === 'stock';
+  const simple = isStock && sipMode;
   const [topUp, setTopUp] = useState('');
   const [profitKind, setProfitKind] = useState<'Profit' | 'Loss'>('Profit');
   const [profitAmt, setProfitAmt] = useState('');
@@ -99,7 +107,7 @@ export function AccountModal({
   };
   const parsed = num(balance);
   const parsedTopUp = num(topUp);
-  const added = !isStock
+  const added = !isStock || sipMode
     ? 0
     : item
     ? parsedTopUp > 0
@@ -110,6 +118,12 @@ export function AccountModal({
     : 0;
   const parsedProfit = Math.abs(num(profitAmt)) || 0;
   const profit = profitKind === 'Loss' ? -parsedProfit : parsedProfit;
+  // The SIP form types profit and loss in one box: a minus sign is a loss.
+  const profitText = (profitKind === 'Loss' ? '-' : '') + profitAmt;
+  const onProfitText = (t: string) => {
+    setProfitKind(t.startsWith('-') ? 'Loss' : 'Profit');
+    setProfitAmt(t.replace(/-/g, ''));
+  };
   const investedTotal = isNaN(parsed) ? 0 : round(parsed + (item ? added : 0));
   const stockValue = round(investedTotal + profit);
   const profitPct = investedTotal > 0 ? Math.round((profit / investedTotal) * 1000) / 10 : null;
@@ -164,7 +178,8 @@ export function AccountModal({
         getSipFor(item.id)
           .then((e) => {
             setSipEntry(e);
-            setSip(e ? { on: true, amount: String(e.amount), day: String(e.day), bankId: e.account_id } : emptySip);
+            setSipMode(e !== null);
+            setSip(e ? { amount: String(e.amount), day: String(e.day), bankId: e.account_id } : emptySip);
           })
           .catch(() => {});
       } else {
@@ -180,12 +195,15 @@ export function AccountModal({
     if (!item || item.type !== 'stock') {
       setSip(emptySip);
       setSipEntry(null);
+      setSipMode(false);
     }
   }, [item, initialType, visible]);
 
   const handleSave = async () => {
     const trimmedName = name.trim();
-    const numBalance = parseFloat(balance.replace(/,/g, ''));
+    const typedBalance = parseFloat(balance.replace(/,/g, ''));
+    // An SIP starts from nothing invested; the monthly instalments build it up.
+    const numBalance = isNaN(typedBalance) && sipMode ? 0 : typedBalance;
     if (!trimmedName || isNaN(numBalance)) return;
 
     setSaving(true);
@@ -201,16 +219,16 @@ export function AccountModal({
         institution: institution.trim(),
         notes: notes.trim(),
         invested: isStock ? investedTotal : null,
-        pay_method: isStock ? payMethod : '',
+        pay_method: isStock ? (sipMode && !item ? 'None' : payMethod) : '',
         // Remembered even when no money moves this time, so the stock
         // reopens showing the bank it's paid from.
-        pay_account_id: isStock && payMethod !== 'None' ? chosen?.id ?? null : null,
+        pay_account_id: isStock && !(sipMode && !item) && payMethod !== 'None' ? chosen?.id ?? null : null,
       });
       // The stock went up by money from this account, so the account goes
       // down by the same — otherwise it's counted twice and the total climbs.
       if (fromAccount) await adjustAccountBalance(fromAccount.id, -added);
       // The SIP: set up, changed, or stopped by turning it off.
-      if (isStock && sip.on && sipBank) {
+      if (isStock && sipMode && sipBank) {
         await saveAutoEntry({
           id: sipEntry?.id,
           kind: 'sip',
@@ -251,8 +269,8 @@ export function AccountModal({
 
   const banks = accounts.filter((a) => a.type === 'bank');
   const sipBank = banks.find((b) => b.id === sip.bankId) ?? (banks.length === 1 ? banks[0] : null);
-  const sipIssue = isStock ? sipProblem(sip, !!sipBank) : null;
-  const canSave = !saving && !!name.trim() && !!balance.trim() && !needsAccount && !sipIssue;
+  const sipIssue = isStock && sipMode ? sipProblem(sip, !!sipBank) ?? (stockValue < 0 ? 'A loss cannot be more than what is invested.' : null) : null;
+  const canSave = !saving && !!name.trim() && (sipMode ? true : !!balance.trim()) && !needsAccount && !sipIssue;
   const hint = (text: string, warn?: boolean) => (
     <T size={13} style={{ color: warn ? c.danger : c.sub, marginTop: -8, marginBottom: 16, lineHeight: 18 }}>{text}</T>
   );
@@ -274,6 +292,13 @@ export function AccountModal({
             <Label>Type</Label>
             <Segmented options={ACCOUNT_TYPES} value={accType} onChange={setAccType} style={{ marginBottom: 20 }} />
 
+            {isStock ? (
+              <>
+                <Label>Kind</Label>
+                <Segmented options={STOCK_KINDS} value={sipMode ? 'sip' : 'holding'} onChange={(k) => setSipMode(k === 'sip')} style={{ marginBottom: 20 }} />
+              </>
+            ) : null}
+
             <Field
               label="Name"
               value={name}
@@ -291,6 +316,27 @@ export function AccountModal({
               }
             />
 
+            {/* A Monthly SIP needs little: name (above), amount, date, profit and bank */}
+            {simple ? (
+              <StockSipFields
+                value={sip}
+                onChange={setSip}
+                profit={profitText}
+                onProfit={onProfitText}
+                banks={banks}
+                startYm={sipEntry?.start_ym}
+                lastYm={sipEntry?.last_ym}
+              />
+            ) : null}
+            {simple && sipIssue && (sip.amount || sip.day || item) ? (
+              <T size={13} style={{ color: c.warn, marginBottom: 12 }}>{sipIssue}</T>
+            ) : null}
+            {simple && sipEntry ? (
+              <T size={12} sub style={{ marginBottom: 12 }}>Switch back to Stock / fund above to stop this SIP.</T>
+            ) : null}
+
+            {!simple ? (
+              <>
             <Field
               label={!isStock ? 'Balance or value (₹)' : item ? 'Invested so far (₹)' : 'Amount invested (₹)'}
               value={balance}
@@ -406,14 +452,6 @@ export function AccountModal({
               </View>
             ) : null}
 
-            {/* A stock or fund can be topped up automatically every month */}
-            {isStock ? (
-              <>
-                <StockSipFields value={sip} onChange={setSip} banks={banks} startYm={sipEntry?.start_ym} lastYm={sipEntry?.last_ym} />
-                {sipIssue ? <T size={13} style={{ color: c.warn, marginTop: -12, marginBottom: 16 }}>{sipIssue}</T> : null}
-              </>
-            ) : null}
-
             <Field
               label="Bank or broker (optional)"
               value={institution}
@@ -427,6 +465,9 @@ export function AccountModal({
               onChangeText={setNotes}
               placeholder="e.g. Emergency fund, long-term stocks"
             />
+
+              </>
+            ) : null}
 
             {item ? (
               <Pressable
