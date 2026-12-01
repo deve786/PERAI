@@ -17,6 +17,8 @@ import { syncSourcesNow } from '@/sources/sync';
 import { getSetting, setSetting } from '@/db/queries';
 import { getTelegramAutoSyncInterval, setTelegramAutoSyncInterval, getTelegramBridgeUrl, setTelegramBridgeUrl, DEFAULT_TELEGRAM_BRIDGE_URL } from '@/settings';
 import { onTelegramAutoSynced } from '@/sources/telegramAutoSync';
+import { applyBackgroundSync, type BackgroundState } from '@/sources/telegramBackground';
+import { backgroundMinutes, intervalLabel, parseIntervalMinutes, MAX_SYNC_MINUTES } from '@/sources/syncInterval';
 import { KeywordAlertsRow } from '@/components/KeywordAlertsRow';
 import { shortDate, timeLabel } from '@/format';
 import { radius } from '@/expense/theme';
@@ -120,6 +122,8 @@ export default function DataSourcesScreen() {
   const [botToken, setBotToken] = useState('');
   const [channelUsername, setChannelUsername] = useState('');
   const [autoSyncInterval, setAutoSyncIntervalState] = useState(5);
+  const [customMinutes, setCustomMinutes] = useState('');
+  const [backgroundState, setBackgroundState] = useState<BackgroundState>('unsupported');
   const [bridgeUrl, setBridgeUrl] = useState('');
   const [testingBridge, setTestingBridge] = useState(false);
   const [extractingAllDocs, setExtractingAllDocs] = useState(false);
@@ -148,6 +152,7 @@ export default function DataSourcesScreen() {
       setChannelCounts(chCounts);
       setChannelMediaStatsMap(mediaStats);
       setAutoSyncIntervalState(interval);
+      void applyBackgroundSync(interval).then(setBackgroundState);
       setBridgeUrl(savedBridgeUrl || DEFAULT_TELEGRAM_BRIDGE_URL);
 
       const latestItemSync = [
@@ -173,6 +178,18 @@ export default function DataSourcesScreen() {
   async function changeAutoSyncInterval(mins: number) {
     setAutoSyncIntervalState(mins);
     await setTelegramAutoSyncInterval(mins);
+    setBackgroundState(await applyBackgroundSync(mins));
+  }
+
+  /** Your own interval, typed in minutes. */
+  async function saveCustomInterval() {
+    const mins = parseIntervalMinutes(customMinutes);
+    if (mins === null) {
+      showDialog({ title: 'Enter minutes', message: `Type a whole number from 1 to ${MAX_SYNC_MINUTES} (1440 is a whole day).` });
+      return;
+    }
+    setCustomMinutes('');
+    await changeAutoSyncInterval(mins);
   }
 
   async function uploadDocument() {
@@ -1242,7 +1259,7 @@ export default function DataSourcesScreen() {
                       <T size={14} weight="600">Telegram Auto-Update</T>
                     </Row>
                     <T size={12} weight="600" style={{ color: autoSyncInterval > 0 ? c.good : c.sub }}>
-                      {autoSyncInterval > 0 ? `Every ${autoSyncInterval} mins` : 'Off'}
+                      {autoSyncInterval > 0 ? `Every ${intervalLabel(autoSyncInterval)}` : 'Off'}
                     </T>
                   </Row>
                   <Row style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -1274,6 +1291,35 @@ export default function DataSourcesScreen() {
                       );
                     })}
                   </Row>
+                  <Row style={{ gap: 8, alignItems: 'center' }}>
+                    <TextInput
+                      value={customMinutes}
+                      onChangeText={(t) => setCustomMinutes(t.replace(/[^0-9]/g, ''))}
+                      onSubmitEditing={() => void saveCustomInterval()}
+                      keyboardType="number-pad"
+                      placeholder="Your own, in minutes"
+                      placeholderTextColor={c.faint}
+                      returnKeyType="done"
+                      accessibilityLabel="Custom sync interval in minutes"
+                      style={{
+                        flex: 1, minHeight: 40, borderWidth: 1, borderColor: c.border, borderRadius: radius.sm,
+                        paddingHorizontal: 12, color: c.text, backgroundColor: c.card,
+                      }}
+                    />
+                    <Button title="Set" kind="ghost" onPress={() => void saveCustomInterval()} disabled={!customMinutes.trim()} />
+                  </Row>
+                  <T size={11} sub style={{ lineHeight: 16 }}>
+                    While the app is open it checks every {autoSyncInterval > 0 ? intervalLabel(autoSyncInterval) : '— (off)'}.
+                  </T>
+                  <T size={11} style={{ lineHeight: 16, color: backgroundState === 'on' ? c.good : c.sub }}>
+                    {backgroundState === 'on'
+                      ? `Also checks with the app closed, about every ${intervalLabel(backgroundMinutes(autoSyncInterval) ?? 15)}${autoSyncInterval > 0 && autoSyncInterval < 15 ? ' (Android\'s shortest)' : ''}, so keyword alerts reach you without opening the app.`
+                      : backgroundState === 'off'
+                        ? 'Checking with the app closed is off while this is Off.'
+                        : backgroundState === 'restricted'
+                          ? 'Android is not allowing background checks. Turn off battery saving for this app in phone settings.'
+                          : 'Checking with the app closed needs the latest app install. Until then it checks only while the app is open.'}
+                  </T>
                   <T size={11} sub style={{ lineHeight: 15 }}>
                     ⚡ Incremental: Only downloads brand-new messages since your last sync. Never re-checks old data, saving time and mobile data.
                   </T>

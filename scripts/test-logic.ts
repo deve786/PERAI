@@ -9,6 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
+import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
 import {
@@ -2870,6 +2871,17 @@ section('telegram keyword alerts');
   const end = new Date(dayEnd(new Date(2026, 11, 10, 3, 0)));
   check('a range runs from the first moment of its first day', start.getHours() === 0 && start.getMinutes() === 0 && start.getDate() === 5);
   check('to the last moment of its last day', end.getHours() === 23 && end.getMinutes() === 59 && end.getDate() === 10);
+}
+
+section('telegram sync interval');
+{
+  check('a whole number of minutes is accepted', parseIntervalMinutes('7') === 7 && parseIntervalMinutes(' 90 ') === 90);
+  check('1 and a full day are the limits', parseIntervalMinutes('1') === 1 && parseIntervalMinutes('1440') === 1440 && parseIntervalMinutes('0') === null && parseIntervalMinutes('1441') === null);
+  check('anything else is refused', parseIntervalMinutes('') === null && parseIntervalMinutes('5.5') === null && parseIntervalMinutes('-3') === null && parseIntervalMinutes('abc') === null);
+  check('with the app closed Android allows 15 at the fastest', backgroundMinutes(5) === 15 && backgroundMinutes(1) === 15 && backgroundMinutes(15) === 15);
+  check('a longer wait is kept as set', backgroundMinutes(45) === 45 && backgroundMinutes(60) === 60);
+  check('Off turns background checks off too', backgroundMinutes(0) === null);
+  check('intervals read as a person says them', intervalLabel(1) === '1 minute' && intervalLabel(5) === '5 minutes' && intervalLabel(60) === '1 hour' && intervalLabel(90) === '1 hour 30 minutes' && intervalLabel(0) === 'Off');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

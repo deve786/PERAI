@@ -33,6 +33,8 @@ import { useShareIntentCapture } from '@/useShareIntentCapture';
 import { startWidgetSync } from '@/widget/widgetSync';
 import { useSync as useExpenseSync } from '@/expense/sync/useSync';
 import { startTelegramAutoSync } from '@/sources/telegramAutoSync';
+import { applyBackgroundSync } from '@/sources/telegramBackground';
+import { getTelegramAutoSyncInterval } from '@/settings';
 
 /**
  * Without this, an error while rendering any screen unmounts the whole app
@@ -65,6 +67,11 @@ export default function RootLayout() {
   useEffect(() => (dbReady ? startOverdueSweep() : undefined), [dbReady]);
   useEffect(() => (dbReady ? startWidgetSync() : undefined), [dbReady]);
   useEffect(() => (dbReady ? startTelegramAutoSync() : undefined), [dbReady]);
+  // And the same checks while the app is closed, where this install supports it.
+  useEffect(() => {
+    if (!dbReady) return;
+    void getTelegramAutoSyncInterval().then(applyBackgroundSync).catch(() => {});
+  }, [dbReady]);
 
   // The recognizer follows the phone's own English unless a language was saved.
   useEffect(() => {
