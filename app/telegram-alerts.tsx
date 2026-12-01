@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getSetting, setSetting } from '@/db/queries';
 import { notificationsAllowed } from '@/reminders';
-import { disableServerPush, enableServerPush, serverPushWanted, type ServerPushState } from '@/sources/serverPush';
+import { disableServerPush, enableServerPush, lastPushError, serverPushWanted, type ServerPushState } from '@/sources/serverPush';
 import { dayEnd, dayStart, FOUND_IN_LABEL, groupByPost, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
 import { addDays, prettyDate, toStr, todayStr, fromStr } from '@/expense/dates';
 import {
@@ -315,6 +315,9 @@ export default function TelegramAlertsScreen() {
           <T size={12} style={{ color: serverState === 'on' ? c.accent : serverState === 'off' ? c.sub : c.warn, lineHeight: 17 }}>
             {serverText[serverState]}
           </T>
+          {serverState === 'no-push' && lastPushError() ? (
+            <T size={11} sub style={{ lineHeight: 15 }}>Reason: {lastPushError().slice(0, 240)}</T>
+          ) : null}
         </View>
 
         <T size={12} sub>

@@ -61,6 +61,7 @@
     "test": "npm run test:schema && npm run test:logic",
     "web:export": "expo export --platform web --output-dir dist-web",
     "build:android": "node scripts/release.mjs build",
+    "eas-build-pre-install": "node scripts/google-services.mjs",
     "update": "node scripts/release.mjs update",
     "postinstall": "patch-package",
     "lint": "expo lint"

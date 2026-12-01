@@ -54,3 +54,6 @@ __pycache__/
 *$py.class
 *.session
 bridge/.env
+
+# Firebase client config for push: supplied to builds as an EAS file variable
+google-services.json

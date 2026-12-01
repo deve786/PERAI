@@ -33,6 +33,13 @@ export async function serverPushWanted(): Promise<boolean> {
   return (await getSetting(SERVER_PUSH_KEY)) === 'on';
 }
 
+let lastError = '';
+
+/** Why the last attempt to get a push address failed, for showing on the screen. */
+export function lastPushError(): string {
+  return lastError;
+}
+
 /** The phone's push address, or null when this install cannot have one. */
 async function getPushToken(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
@@ -48,6 +55,7 @@ async function getPushToken(): Promise<string | null> {
     const token = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
     return token.data;
   } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
     console.warn('[server-push] No push token:', err);
     return null;
   }
