@@ -101,3 +101,48 @@ export function alertText(
   const named = words.length <= 3 ? words.map((w) => `“${w}”`).join(', ') : `${words.length} keywords`;
   return { title: `${hits.length} Telegram posts match ${named}`, body: hits[0].snippet };
 }
+
+/**
+ * Each keyword is watched over a window: from a moment on with no end
+ * ("from now on"), or between two dates. Null start means no lower limit
+ * (keywords made before windows existed); null end means it never stops.
+ */
+export interface KeywordWindow {
+  startsAt: string | null;
+  endsAt: string | null;
+}
+
+/** Whether a post falls inside the keyword's window. */
+export function inWindow(messageDate: string, w: KeywordWindow): boolean {
+  const t = Date.parse(messageDate);
+  if (Number.isNaN(t)) return false;
+  if (w.startsAt && t < Date.parse(w.startsAt)) return false;
+  if (w.endsAt && t > Date.parse(w.endsAt)) return false;
+  return true;
+}
+
+export type WindowStatus = 'upcoming' | 'active' | 'ended';
+
+export function windowStatus(w: KeywordWindow, now: Date): WindowStatus {
+  const t = now.getTime();
+  if (w.startsAt && t < Date.parse(w.startsAt)) return 'upcoming';
+  if (w.endsAt && t > Date.parse(w.endsAt)) return 'ended';
+  return 'active';
+}
+
+/** The start of a day (local) and the very end of another, as stored for a date range. */
+export function dayStart(day: Date): string {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, 0, 0).toISOString();
+}
+export function dayEnd(day: Date): string {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999).toISOString();
+}
+
+/**
+ * Whether a new match should ring the phone: the post is inside the window,
+ * and was made after the keyword was set (old posts found when adding a
+ * keyword are listed quietly).
+ */
+export function shouldAlert(messageDate: string, keywordCreatedAt: string, w: KeywordWindow): boolean {
+  return inWindow(messageDate, w) && isFreshMatch(messageDate, keywordCreatedAt);
+}

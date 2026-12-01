@@ -3,7 +3,8 @@ import { Platform } from 'react-native';
 import { getSourcesDb, uuid } from './client';
 import {
   alertText,
-  isFreshMatch,
+  inWindow,
+  shouldAlert,
   matchesKeyword,
   normalizeKeyword,
   snippetAround,
@@ -33,9 +34,18 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_keyword_hits_keyword ON telegram_keyword_hits (keyword);
 `;
 
+let migrated = false;
+
 async function ready() {
   const db = await getSourcesDb();
   await db.execAsync(SCHEMA);
+  if (!migrated) {
+    // Keywords made before windows existed have neither: they watch everything.
+    const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(telegram_keywords)');
+    if (!cols.some((c) => c.name === 'starts_at')) await db.execAsync('ALTER TABLE telegram_keywords ADD COLUMN starts_at TEXT');
+    if (!cols.some((c) => c.name === 'ends_at')) await db.execAsync('ALTER TABLE telegram_keywords ADD COLUMN ends_at TEXT');
+    migrated = true;
+  }
   return db;
 }
 
@@ -43,7 +53,13 @@ export interface Keyword {
   id: string;
   keyword: string;
   created_at: string;
+  /** When watching starts; null for no start limit. */
+  starts_at: string | null;
+  /** When watching stops; null for "from now on", with no end. */
+  ends_at: string | null;
 }
+
+const windowOf = (k: Keyword) => ({ startsAt: k.starts_at, endsAt: k.ends_at });
 
 export interface KeywordHit {
   id: string;
@@ -64,8 +80,14 @@ export async function listKeywords(): Promise<Keyword[]> {
   return db.getAllAsync<Keyword>('SELECT * FROM telegram_keywords ORDER BY keyword COLLATE NOCASE');
 }
 
-/** Add keywords; posts already saved that match show up straight away, without an alert. */
-export async function addKeywords(words: string[]): Promise<number> {
+/**
+ * Add keywords, each watched over the same window. Posts already saved inside
+ * the window show up straight away, without an alert.
+ */
+export async function addKeywords(
+  words: string[],
+  window: { startsAt: string | null; endsAt: string | null } = { startsAt: new Date().toISOString(), endsAt: null }
+): Promise<number> {
   const db = await ready();
   const now = new Date().toISOString();
   let added = 0;
@@ -73,13 +95,28 @@ export async function addKeywords(words: string[]): Promise<number> {
     const keyword = normalizeKeyword(raw);
     if (!keyword) continue;
     const res = await db.runAsync(
-      'INSERT OR IGNORE INTO telegram_keywords (id, keyword, created_at) VALUES (?, ?, ?)',
-      [uuid(), keyword, now]
+      'INSERT OR IGNORE INTO telegram_keywords (id, keyword, created_at, starts_at, ends_at) VALUES (?, ?, ?, ?, ?)',
+      [uuid(), keyword, now, window.startsAt, window.endsAt]
     );
     added += res.changes;
   }
   if (added > 0) await scanTelegramKeywords({ notify: false });
   return added;
+}
+
+/** Change when a keyword is watched; its matches are worked out again for the new dates. */
+export async function updateKeywordWindow(
+  keyword: string,
+  window: { startsAt: string | null; endsAt: string | null }
+): Promise<void> {
+  const db = await ready();
+  await db.runAsync('UPDATE telegram_keywords SET starts_at = ?, ends_at = ? WHERE keyword = ?', [
+    window.startsAt,
+    window.endsAt,
+    keyword,
+  ]);
+  await db.runAsync('DELETE FROM telegram_keyword_hits WHERE keyword = ?', [keyword]);
+  await scanTelegramKeywords({ notify: false });
 }
 
 export async function removeKeyword(keyword: string): Promise<void> {
@@ -123,6 +160,8 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
     );
     for (const row of rows) {
       if (!matchesKeyword(row.message_text, k.keyword)) continue;
+      // Outside the dates this keyword is watched for: not a match.
+      if (!inWindow(row.message_date, windowOf(k))) continue;
       const foundIn = whereFound(row.message_text, k.keyword);
       const res = await db.runAsync(
         `INSERT OR IGNORE INTO telegram_keyword_hits (id, message_row_id, keyword, found_in, matched_at, seen)
@@ -131,7 +170,7 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
       );
       if (res.changes === 0) continue;
       found += 1;
-      if (opts.notify && isFreshMatch(row.message_date, k.created_at)) {
+      if (opts.notify && shouldAlert(row.message_date, k.created_at, windowOf(k))) {
         fresh.push({
           keyword: k.keyword,
           channel: row.channel_name || row.channel_id,

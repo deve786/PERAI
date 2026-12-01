@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getSetting, setSetting } from '@/db/queries';
 import { notificationsAllowed } from '@/reminders';
-import { FOUND_IN_LABEL, parseKeywords, snippetAround } from '@/sources/keywordLogic';
+import { dayEnd, dayStart, FOUND_IN_LABEL, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
+import { addDays, prettyDate, toStr, todayStr, fromStr } from '@/expense/dates';
 import {
   addKeywords,
   listKeywordHits,
@@ -12,12 +14,79 @@ import {
   markKeywordHitsSeen,
   removeKeyword,
   scanTelegramKeywords,
+  updateKeywordWindow,
   type Keyword,
   type KeywordHit,
 } from '@/sources/telegramKeywords';
 import { shortDate, timeLabel } from '@/format';
 import { FONTS, radius, useTheme } from '@/expense/theme';
-import { Button, Card, Chip, Empty, Row, Screen, T, TopBar } from '@/expense/ui';
+import { ActionBar, Button, Card, Chip, Empty, Label, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
+
+type WindowMode = 'open' | 'range';
+interface WindowDraft {
+  mode: WindowMode;
+  /** YYYY-MM-DD */
+  from: string;
+  to: string;
+}
+
+const MODES: { key: WindowMode; label: string }[] = [
+  { key: 'open', label: 'From now on' },
+  { key: 'range', label: 'Between dates' },
+];
+
+const newWindow = (): WindowDraft => ({ mode: 'open', from: todayStr(), to: addDays(todayStr(), 7) });
+
+/** What a keyword's dates read as in the list. */
+function windowLabel(k: Keyword): string {
+  if (!k.starts_at && !k.ends_at) return 'All posts';
+  const from = k.starts_at ? prettyDate(toStr(new Date(k.starts_at))) : null;
+  if (!k.ends_at) return from ? `From ${from} on` : 'All posts';
+  const to = prettyDate(toStr(new Date(k.ends_at)));
+  return from ? `${from} – ${to}` : `Until ${to}`;
+}
+
+const STATUS_LABEL: Record<WindowStatus, string> = { active: 'Watching', upcoming: 'Starts later', ended: 'Ended' };
+
+/** From now on, or a date range: the same control for adding and for changing a keyword. */
+function WindowPicker({ value, onChange }: { value: WindowDraft; onChange: (w: WindowDraft) => void }) {
+  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
+  return (
+    <View style={{ gap: 10 }}>
+      <Segmented options={MODES} value={value.mode} onChange={(mode) => onChange({ ...value, mode })} />
+      {value.mode === 'range' ? (
+        <Row style={{ flexWrap: 'wrap' }}>
+          <Chip label={`From ${prettyDate(value.from)}`} icon="calendar-outline" active={picking === 'from'} onPress={() => setPicking(picking === 'from' ? null : 'from')} />
+          <Chip label={`To ${prettyDate(value.to)}`} icon="calendar-outline" active={picking === 'to'} onPress={() => setPicking(picking === 'to' ? null : 'to')} />
+        </Row>
+      ) : null}
+      {picking ? (
+        <DateTimePicker
+          value={fromStr(picking === 'from' ? value.from : value.to)}
+          mode="date"
+          display={Platform.OS === 'ios' ? 'inline' : 'default'}
+          onChange={(event, d) => {
+            const which = picking;
+            if (Platform.OS !== 'ios') setPicking(null);
+            if (!d || event.type === 'dismissed') return;
+            const day = toStr(d);
+            // The end never comes before the start.
+            if (which === 'from') onChange({ ...value, from: day, to: value.to < day ? day : value.to });
+            else onChange({ ...value, to: day, from: value.from > day ? day : value.from });
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** The stored window for a draft. "From now on" keeps an open keyword's own start when it is edited. */
+function toStored(w: WindowDraft, keep?: Keyword): { startsAt: string | null; endsAt: string | null } {
+  if (w.mode === 'open') {
+    return { startsAt: keep && !keep.ends_at ? keep.starts_at : new Date().toISOString(), endsAt: null };
+  }
+  return { startsAt: dayStart(fromStr(w.from)), endsAt: dayEnd(fromStr(w.to)) };
+}
 
 /**
  * Keyword alerts for Telegram. Set words to watch for; any saved post whose
@@ -35,6 +104,9 @@ export default function TelegramAlertsScreen() {
   const [notifyBlocked, setNotifyBlocked] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [addWindow, setAddWindow] = useState<WindowDraft>(newWindow);
+  const [editing, setEditing] = useState<Keyword | null>(null);
+  const [editWindow, setEditWindow] = useState<WindowDraft>(newWindow);
 
   const load = useCallback(async () => {
     try {
@@ -66,8 +138,9 @@ export default function TelegramAlertsScreen() {
     if (words.length === 0 || busy) return;
     setBusy(true);
     try {
-      await addKeywords(words);
+      await addKeywords(words, toStored(addWindow));
       setDraft('');
+      setAddWindow(newWindow());
       // The first keyword is when an alert starts to matter: ask then.
       setNotifyBlocked(!(await notificationsAllowed(true)));
       await load();
@@ -80,6 +153,27 @@ export default function TelegramAlertsScreen() {
     await removeKeyword(k);
     if (filter && filter.toLowerCase() === k.toLowerCase()) setFilter(null);
     await load();
+  };
+
+  const openEdit = (k: Keyword) => {
+    setEditing(k);
+    setEditWindow(
+      k.ends_at
+        ? { mode: 'range', from: toStr(new Date(k.starts_at ?? k.created_at)), to: toStr(new Date(k.ends_at)) }
+        : { mode: 'open', from: todayStr(), to: addDays(todayStr(), 7) }
+    );
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await updateKeywordWindow(editing.keyword, toStored(editWindow, editing));
+      setEditing(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const toggleAlerts = async () => {
@@ -107,7 +201,7 @@ export default function TelegramAlertsScreen() {
       <Card style={{ gap: 12 }}>
         <T size={15} weight="700">Keywords to watch</T>
         <T size={13} sub>
-          Any Telegram post with one of these words in its message, photo or PDF shows below, and new ones send a notification. Add several at once with commas.
+          Any Telegram post with one of these words in its message, photo or PDF shows below, and new ones send a notification. Add several at once with commas, and choose from now on or between two dates.
         </T>
         <Row style={{ gap: 8, alignItems: 'center' }}>
           <TextInput
@@ -122,20 +216,33 @@ export default function TelegramAlertsScreen() {
           />
           <Button title="Add" onPress={() => void add()} disabled={!draft.trim() || busy} />
         </Row>
+        <Label style={{ marginBottom: 0 }}>Watch</Label>
+        <WindowPicker value={addWindow} onChange={setAddWindow} />
+
         {keywords.length > 0 ? (
-          <View style={styles.chips}>
-            {keywords.map((k) => (
-              <Pressable
-                key={k.id}
-                onPress={() => void remove(k.keyword)}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove keyword ${k.keyword}`}
-                style={({ pressed }) => [styles.kw, { backgroundColor: c.accentSoft, opacity: pressed ? 0.6 : 1 }]}
-              >
-                <T size={14} weight="600" style={{ color: c.accent }}>{k.keyword}</T>
-                <Ionicons name="close" size={14} color={c.accent} />
-              </Pressable>
-            ))}
+          <View style={{ gap: 8 }}>
+            {keywords.map((k) => {
+              const status = windowStatus({ startsAt: k.starts_at, endsAt: k.ends_at }, new Date());
+              const tone = status === 'active' ? c.accent : c.sub;
+              return (
+                <Pressable
+                  key={k.id}
+                  onPress={() => openEdit(k)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${k.keyword}, ${windowLabel(k)}, ${STATUS_LABEL[status]}. Change dates or remove.`}
+                  style={({ pressed }) => [styles.kwRow, { borderColor: c.line, backgroundColor: c.bg, opacity: pressed ? 0.6 : status === 'ended' ? 0.7 : 1 }]}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={15} weight="700">{k.keyword}</T>
+                    <T size={13} sub>{windowLabel(k)}{countFor(k.keyword) > 0 ? ` · ${countFor(k.keyword)} found` : ''}</T>
+                  </View>
+                  <View style={[styles.status, { borderColor: tone }]}>
+                    <T size={12} weight="600" style={{ color: tone }}>{STATUS_LABEL[status]}</T>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={c.faint} />
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
 
@@ -187,6 +294,32 @@ export default function TelegramAlertsScreen() {
           </Pressable>
         )}
       />
+      <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
+        <View style={styles.backdrop}>
+          <View style={[styles.sheet, { backgroundColor: c.bg, borderColor: c.line }]}>
+            <ActionBar
+              title={editing ? `“${editing.keyword}”` : ''}
+              onCancel={() => setEditing(null)}
+              actions={[{ label: 'Save', primary: true, onPress: () => void saveEdit(), disabled: busy }]}
+            />
+            <View style={{ padding: 20, gap: 14 }}>
+              <T size={14} sub>When should this keyword be watched?</T>
+              <WindowPicker value={editWindow} onChange={setEditWindow} />
+              <Pressable
+                onPress={() => {
+                  const k = editing;
+                  setEditing(null);
+                  if (k) void remove(k.keyword);
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+              >
+                <T size={16} weight="700" style={{ color: c.danger }}>Remove this keyword</T>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <FlatList
         data={shown}
         keyExtractor={(h) => h.id}
@@ -236,8 +369,10 @@ export default function TelegramAlertsScreen() {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 48, gap: 10 },
   input: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: 12, fontFamily: FONTS.sans, fontSize: 15 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  kw: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999 },
+  kwRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: radius.md },
+  status: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, overflow: 'hidden', paddingBottom: 24 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   hit: { borderRadius: radius.lg, borderWidth: 1, padding: 14 },

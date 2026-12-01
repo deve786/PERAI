@@ -9,7 +9,7 @@ import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, r
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
-import { alertText, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
+import { alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
 import {
   guessDateRange,
@@ -2838,6 +2838,20 @@ section('telegram keyword alerts');
   ]);
   check('several matches become one alert with a count', many?.title === '2 Telegram posts match “cargo”, “Kochi”');
   check('nothing to say, no alert', alertText([]) === null);
+  const range = { startsAt: '2026-12-05T00:00:00Z', endsAt: '2026-12-10T23:59:59Z' };
+  check('a post inside the dates counts', inWindow('2026-12-07T08:00:00Z', range));
+  check('a post before the start does not', !inWindow('2026-12-04T23:00:00Z', range));
+  check('a post after the end does not', !inWindow('2026-12-11T01:00:00Z', range));
+  const open = { startsAt: '2026-12-01T09:00:00Z', endsAt: null };
+  check('from now on has no end', inWindow('2027-06-01T00:00:00Z', open) && !inWindow('2026-11-30T00:00:00Z', open));
+  check('no dates watches everything', inWindow('2020-01-01T00:00:00Z', { startsAt: null, endsAt: null }));
+  check('status before, during and after', windowStatus(range, new Date('2026-12-01T00:00:00Z')) === 'upcoming' && windowStatus(range, new Date('2026-12-06T00:00:00Z')) === 'active' && windowStatus(range, new Date('2026-12-12T00:00:00Z')) === 'ended');
+  check('no alert for a post outside the dates', !shouldAlert('2026-12-12T00:00:00Z', '2026-12-01T00:00:00Z', range));
+  check('alert for a new post inside them', shouldAlert('2026-12-06T00:00:00Z', '2026-12-01T00:00:00Z', range));
+  const start = new Date(dayStart(new Date(2026, 11, 5, 15, 0)));
+  const end = new Date(dayEnd(new Date(2026, 11, 10, 3, 0)));
+  check('a range runs from the first moment of its first day', start.getHours() === 0 && start.getMinutes() === 0 && start.getDate() === 5);
+  check('to the last moment of its last day', end.getHours() === 23 && end.getMinutes() === 59 && end.getDate() === 10);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
