@@ -12,6 +12,9 @@ import { syncSourcesNow } from './sync';
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let lastSyncTime = 0;
 let isSyncing = false;
+let syncStartedAt = 0;
+/** A sync running longer than this is taken to be stuck, so it cannot block every later one. */
+const STUCK_AFTER_MS = 8 * 60 * 1000;
 
 type AutoSyncListener = (outcome: { newMessagesTotal: number; syncedAt: string }) => void;
 const listeners = new Set<AutoSyncListener>();
@@ -35,8 +38,9 @@ function notifyListeners(outcome: { newMessagesTotal: number; syncedAt: string }
  * Checks if auto-sync interval has elapsed and executes incremental sync.
  */
 export async function checkAndSyncTelegram(force = false): Promise<number> {
-  if (isSyncing) return 0;
+  if (isSyncing && Date.now() - syncStartedAt < STUCK_AFTER_MS) return 0;
   isSyncing = true;
+  syncStartedAt = Date.now();
 
   try {
     const intervalMinutes = await getTelegramAutoSyncInterval();

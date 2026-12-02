@@ -144,7 +144,7 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
   if (keywords.length === 0) return 0;
 
   const now = new Date().toISOString();
-  const fresh: { hitId: string; keyword: string; channel: string; snippet: string; foundIn: FoundIn }[] = [];
+  const fresh: AlertCandidate[] = [];
   let found = 0;
 
   for (const k of keywords) {
@@ -156,9 +156,12 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
       message_date: string;
       channel_name: string | null;
       channel_id: string;
+      message_id: number;
+      channel_username: string | null;
     }>(
-      `SELECT m.id, m.message_text, m.message_date, m.channel_name, m.channel_id
+      `SELECT m.id, m.message_text, m.message_date, m.channel_name, m.channel_id, m.message_id, c.channel_username
        FROM telegram_messages m
+       LEFT JOIN telegram_channels c ON c.id = m.channel_id
        WHERE m.deleted = 0
          AND lower(m.message_text) LIKE ?
          AND NOT EXISTS (
@@ -186,6 +189,8 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
           channel: row.channel_name || row.channel_id,
           snippet: snippetAround(row.message_text, k.keyword, 50),
           foundIn,
+          handle: (row.channel_username ?? '').replace(/^@/, '').toLowerCase(),
+          messageId: row.message_id,
         });
       }
     }
@@ -195,16 +200,51 @@ export async function scanTelegramKeywords(opts: { notify: boolean } = { notify:
   return found;
 }
 
+interface AlertCandidate {
+  hitId: string;
+  keyword: string;
+  channel: string;
+  snippet: string;
+  foundIn: FoundIn;
+  /** The channel's handle and the post's number, to ask the server whether it has already sent this one. */
+  handle: string;
+  messageId: number;
+}
+
+/**
+ * With server alerts on, the server sends the notification for a post, so the
+ * phone stays quiet — but only for posts the server has really looked at (its
+ * last-seen post number for the channel has reached this one). A post the
+ * server is behind on, or cannot be asked about, is announced by the phone, so
+ * a server that is down never means no alert at all.
+ */
+async function withoutServerHandled(hits: AlertCandidate[]): Promise<AlertCandidate[]> {
+  const { getSetting } = await import('../db/queries');
+  if ((await getSetting('telegram_server_push')) !== 'on') return hits;
+  try {
+    const { isConfigured, getSupabase } = await import('../sync/client');
+    if (!isConfigured()) return hits;
+    const { data, error } = await getSupabase().from('telegram_watch_channels').select('handle,last_message_id');
+    if (error || !data) return hits;
+    const seen = new Map<string, number>(
+      (data as { handle: string; last_message_id: number }[]).map((r) => [r.handle.toLowerCase(), Number(r.last_message_id) || 0])
+    );
+    return hits.filter((h) => !((seen.get(h.handle) ?? 0) >= h.messageId));
+  } catch {
+    return hits;
+  }
+}
+
 /** A few matches each get their own notification, which opens that post; more than that, one summary that opens the list. */
 const SEPARATE_ALERTS = 3;
 
-async function ringAlert(hits: { hitId: string; keyword: string; channel: string; snippet: string; foundIn: FoundIn }[]) {
-  if (Platform.OS === 'web' || hits.length === 0) return;
+async function ringAlert(candidates: AlertCandidate[]) {
+  if (Platform.OS === 'web' || candidates.length === 0) return;
+  const hits = await withoutServerHandled(candidates);
+  if (hits.length === 0) return;
   try {
     const { getSetting } = await import('../db/queries');
     if ((await getSetting('telegram_keyword_alerts')) === 'off') return;
-    // With server alerts on, the server already sends this one; a second would double up.
-    if ((await getSetting('telegram_server_push')) === 'on') return;
     const perms = await Notifications.getPermissionsAsync();
     if (!perms.granted) return;
     if (Platform.OS === 'android') {

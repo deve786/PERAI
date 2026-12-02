@@ -1293,6 +1293,9 @@ async function syncTelegramChannelOnly(
 
   if (isPublicChannel || !botToken || !botToken.trim() || !botToken.includes(':')) {
     const res = await savePublicTelegramChannel(channel.channel_username, channel.last_message_id ?? undefined);
+    // Look for keywords in the new posts NOW. The photo and PDF backfill below can take minutes,
+    // and an alert must not wait behind it.
+    await scanForKeywords();
     // Also backfill any remaining unextracted photos in this channel
     try {
       await ocrUnextractedPhotosForChannel(channel.channel_username, channelId);
@@ -1331,6 +1334,7 @@ async function syncTelegramChannelOnly(
         [msg.id, channelId, msg.channelName, msg.messageId, msg.messageText, msg.messageDate, msg.senderName, msg.mediaType, msg.mediaPath, msg.syncedAt]
       );
     }
+    await scanForKeywords();
 
     const lastMessageId = Math.max(...messages.map(m => m.messageId));
     await db.runAsync(
