@@ -261,6 +261,7 @@ function ThemedApp() {
         <Stack.Screen name="expense/account" options={{ presentation: 'modal' }} />
         <Stack.Screen name="expense/whats-new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="data-sources" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="carevault" />
       </Stack>
       <UpdateBanner />
       {/* The app's own popups, so a question about your record looks like the

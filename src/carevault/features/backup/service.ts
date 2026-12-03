@@ -1,0 +1,293 @@
+import { sql } from 'drizzle-orm';
+import { getRandomBytes } from 'expo-crypto';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { unzip, zip } from 'react-native-zip-archive';
+
+import { closeDb, databaseDirectoryUri, DB_NAME, type Db } from '@cv/db/client';
+import { openDatabaseSync } from 'expo-sqlite';
+
+import { getOrCreateDbKey, setDbKey } from '@cv/features/security/dbKey';
+import { STRIP_CHATS_SQL } from './chats';
+import { FILES_DIR_NAME, filesRoot } from '@cv/lib/files';
+import { nowIso } from '@cv/lib/ids';
+
+import { getSetting, setSetting } from '../settings/queries';
+import { decryptStream, encryptStream, type ByteSink, type ByteSource } from './crypto';
+
+export const BACKUP_EXTENSION = 'mhl';
+const MANIFEST_NAME = 'manifest.json';
+
+export interface BackupManifest {
+  format: 1;
+  app: 'myhealth-locker';
+  createdAt: string;
+  /** SQLCipher key of the bundled database. Safe because the whole archive is encrypted. */
+  dbKey: string;
+  dbName: string;
+  counts: { visits: number; documents: number };
+}
+
+export type BackupStep = 'prepare' | 'compress' | 'encrypt' | 'decrypt' | 'extract' | 'replace';
+
+/** zip/unzip libraries want plain paths, not file:// URIs. */
+const plain = (uri: string): string => decodeURIComponent(uri.replace(/^file:\/\//, ''));
+
+const handleSource = (file: File): { source: ByteSource; close: () => void } => {
+  const handle = file.open(FileMode.ReadOnly);
+  return {
+    source: { read: async (n) => handle.readBytes(n) },
+    close: () => handle.close(),
+  };
+};
+
+const handleSink = (file: File): { sink: ByteSink; close: () => void } => {
+  if (!file.exists) file.create();
+  const handle = file.open(FileMode.Truncate);
+  return {
+    sink: { write: async (bytes) => handle.writeBytes(bytes) },
+    close: () => handle.close(),
+  };
+};
+
+function freshDir(name: string): Directory {
+  const dir = new Directory(Paths.cache, name);
+  if (dir.exists) dir.delete();
+  dir.create({ intermediates: true });
+  return dir;
+}
+
+function removeIfExists(item: File | Directory): void {
+  try {
+    if (item.exists) item.delete();
+  } catch {
+    // best effort
+  }
+}
+
+/** Yield to the UI so the progress text can repaint before a CPU-heavy step (PBKDF2). */
+const nextTick = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
+
+export function backupFileName(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `myhealth-locker-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(
+    now.getHours(),
+  )}${p(now.getMinutes())}.${BACKUP_EXTENSION}`;
+}
+
+/**
+ * Builds an encrypted backup: database + every stored file + a manifest, zipped, then
+ * AES-256-GCM encrypted with a PBKDF2-derived key. Returns the file to hand to the share sheet.
+ */
+export async function createBackup(
+  db: Db,
+  password: string,
+  onStep: (s: BackupStep) => void = () => undefined,
+): Promise<File> {
+  onStep('prepare');
+  await db.$client.execAsync('PRAGMA wal_checkpoint(TRUNCATE);');
+
+  const staging = freshDir('mhl-backup');
+  const zipFile = new File(Paths.cache, 'mhl-backup.zip');
+  removeIfExists(zipFile);
+  const out = new File(Paths.cache, backupFileName());
+  removeIfExists(out);
+
+  try {
+    const dbDir = new Directory(staging, 'db');
+    dbDir.create({ intermediates: true });
+    await new File(`${databaseDirectoryUri()}/${DB_NAME}`).copy(new File(dbDir, DB_NAME));
+
+    // "Include assistant chats in backup" off: delete them from the copy only.
+    if ((await getSetting(db, 'include_chats_in_backup')) === 'false') {
+      const copy = openDatabaseSync(DB_NAME, {}, plain(dbDir.uri));
+      try {
+        copy.execSync(`PRAGMA key = "x'${await getOrCreateDbKey()}'";`);
+        copy.execSync(STRIP_CHATS_SQL);
+        copy.execSync('VACUUM;');
+      } finally {
+        copy.closeSync();
+      }
+    }
+
+    const counts = await db.get<{ v: number; d: number }>(
+      sql`SELECT (SELECT count(*) FROM visits WHERE deleted_at IS NULL) AS v,
+                 (SELECT count(*) FROM documents WHERE deleted_at IS NULL) AS d`,
+    );
+    const manifest: BackupManifest = {
+      format: 1,
+      app: 'myhealth-locker',
+      createdAt: nowIso(),
+      dbKey: await getOrCreateDbKey(),
+      dbName: DB_NAME,
+      counts: { visits: counts?.v ?? 0, documents: counts?.d ?? 0 },
+    };
+    const manifestFile = new File(staging, MANIFEST_NAME);
+    manifestFile.create();
+    await manifestFile.write(JSON.stringify(manifest));
+
+    onStep('compress');
+    await zip(
+      [plain(manifestFile.uri), plain(dbDir.uri), plain(filesRoot().uri)],
+      plain(zipFile.uri),
+    );
+
+    onStep('encrypt');
+    await nextTick();
+    const input = handleSource(zipFile);
+    const output = handleSink(out);
+    try {
+      await encryptStream(input.source, output.sink, password, {
+        randomBytes: (n) => getRandomBytes(n),
+      });
+    } finally {
+      input.close();
+      output.close();
+    }
+  } catch (e) {
+    removeIfExists(out);
+    throw e;
+  } finally {
+    removeIfExists(staging);
+    removeIfExists(zipFile);
+  }
+
+  await setSetting(db, 'last_backup_at', nowIso());
+  return out;
+}
+
+export class RestoreError extends Error {}
+
+/**
+ * Replaces ALL local data with the contents of a backup. The current database and files are set
+ * aside first and put back if anything fails part-way.
+ */
+export async function restoreBackup(
+  backup: File,
+  password: string,
+  onStep: (s: BackupStep) => void = () => undefined,
+): Promise<BackupManifest> {
+  const zipFile = new File(Paths.cache, 'mhl-restore.zip');
+  removeIfExists(zipFile);
+  let staging: Directory | null = null;
+
+  try {
+    onStep('decrypt');
+    await nextTick();
+    const input = handleSource(backup);
+    const output = handleSink(zipFile);
+    try {
+      await decryptStream(input.source, output.sink, password);
+    } finally {
+      input.close();
+      output.close();
+    }
+
+    onStep('extract');
+    staging = freshDir('mhl-restore');
+    await unzip(plain(zipFile.uri), plain(staging.uri));
+
+    const manifestFile = new File(staging, MANIFEST_NAME);
+    const stagedDb = new File(new Directory(staging, 'db'), DB_NAME);
+    if (!manifestFile.exists || !stagedDb.exists) {
+      throw new RestoreError('This backup does not contain the expected data.');
+    }
+    const manifest = JSON.parse(await manifestFile.text()) as BackupManifest;
+    if (
+      manifest.app !== 'myhealth-locker' ||
+      manifest.format !== 1 ||
+      !/^[0-9a-f]{64}$/.test(manifest.dbKey)
+    ) {
+      throw new RestoreError('This backup was made by an unsupported version.');
+    }
+
+    onStep('replace');
+    await swapInData(staging, stagedDb, manifest);
+    return manifest;
+  } finally {
+    removeIfExists(zipFile);
+    if (staging) removeIfExists(staging);
+  }
+}
+
+/** Restore from an already-unpacked staging folder (db/ + files/), used by the cloud restore. */
+export async function restoreFromStaging(
+  staging: Directory,
+  manifest: BackupManifest,
+): Promise<void> {
+  const stagedDb = new File(new Directory(staging, 'db'), DB_NAME);
+  if (!stagedDb.exists) throw new RestoreError('The backup does not contain a database.');
+  await swapInData(staging, stagedDb, manifest);
+}
+
+export const freshStagingDir = (name: string): Directory => freshDir(name);
+
+/** Swap database + files with rollback. The caller must re-open the database afterwards. */
+async function swapInData(
+  staging: Directory,
+  stagedDb: File,
+  manifest: BackupManifest,
+): Promise<void> {
+  await closeDb();
+
+  const dbUri = `${databaseDirectoryUri()}/${DB_NAME}`;
+  const liveDb = new File(dbUri);
+  const live = [liveDb, new File(`${dbUri}-wal`), new File(`${dbUri}-shm`)];
+  const aside = freshDir('mhl-aside');
+  const savedKey = await getOrCreateDbKey();
+
+  const liveFiles = new Directory(filesRoot().uri);
+  const asideFiles = new Directory(aside, FILES_DIR_NAME);
+
+  try {
+    // 1. set the current data aside
+    for (const f of live) if (f.exists) await f.move(new File(aside, f.name));
+    if (liveFiles.exists) await liveFiles.move(asideFiles);
+
+    // 2. move the restored data in
+    await stagedDb.copy(liveDb);
+    const restoredFiles = new Directory(staging, FILES_DIR_NAME);
+    if (restoredFiles.exists) await restoredFiles.move(new Directory(liveFiles.uri));
+    else new Directory(liveFiles.uri).create({ intermediates: true });
+    await setDbKey(manifest.dbKey);
+  } catch (e) {
+    // roll back to what we had
+    for (const f of live) removeIfExists(f);
+    removeIfExists(new Directory(liveFiles.uri));
+    for (const f of live) {
+      const saved = new File(aside, f.name);
+      if (saved.exists) await saved.move(f);
+    }
+    if (asideFiles.exists) await asideFiles.move(new Directory(liveFiles.uri));
+    await setDbKey(savedKey);
+    throw e;
+  } finally {
+    removeIfExists(aside);
+  }
+}
+
+// ---------------------------------------------------------------- backup reminders
+
+export const BACKUP_NUDGE_DAYS = 30;
+
+/** Days since the last backup, or null when there never was one. */
+export function daysSinceBackup(lastIso: string, now: Date = new Date()): number | null {
+  if (!lastIso) return null;
+  const t = Date.parse(lastIso);
+  if (Number.isNaN(t)) return null;
+  return Math.floor((now.getTime() - t) / 86_400_000);
+}
+
+/** Nudge when there is data to lose and the last backup is missing or older than 30 days. */
+export function shouldNudgeBackup(
+  lastIso: string,
+  visitCount: number,
+  now: Date = new Date(),
+): boolean {
+  if (visitCount === 0) return false;
+  const days = daysSinceBackup(lastIso, now);
+  return days === null || days > BACKUP_NUDGE_DAYS;
+}
+
+export async function getLastBackupAt(db: Db): Promise<string> {
+  return getSetting(db, 'last_backup_at');
+}

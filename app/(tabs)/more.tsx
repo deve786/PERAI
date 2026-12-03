@@ -84,6 +84,16 @@ export default function More() {
           <ListRow icon="repeat-outline" label="Recurring income & bills" onPress={() => router.push('/expense/recurring')} last />
         </ListCard>
 
+        <T size={16} weight="700" sub style={styles.heading}>Health</T>
+        <ListCard>
+          <ListRow
+            icon="medkit-outline"
+            label="CareVault"
+            onPress={() => router.push('/carevault' as never)}
+            last
+          />
+        </ListCard>
+
         <T size={16} weight="700" sub style={styles.heading}>App</T>
         <ListCard>
           <ListRow icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />

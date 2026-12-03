@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react';
+import { useWatch, type UseFormReturn } from 'react-hook-form';
+
+import { useDbQuery } from '@cv/db/useDbQuery';
+import { newId } from '@cv/lib/ids';
+import { todayIso } from '@cv/lib/dates';
+import { useScanStore } from '@cv/store/scan';
+import { toast } from '@cv/store/toast';
+
+import { listDoctors } from '../doctors/queries';
+import { listHospitals } from '../hospitals/queries';
+import { defaultDocType, type VisitFormValues } from '../visits/schema';
+import type { DetectedFields } from '../visits/types';
+import { extractOpTicketFields } from './extractOpTicketFields';
+import { recognizeText } from './recognize';
+
+export interface ScanIntake {
+  detected: DetectedFields;
+  /** Hospital name read from the ticket that matched no saved hospital. */
+  hospitalSuggestion: string | null;
+  dismissSuggestion: () => void;
+  /** Doctor name read from the ticket that matched no saved doctor. */
+  doctorSuggestion: string | null;
+  dismissDoctorSuggestion: () => void;
+}
+
+/**
+ * Connects scanning to the visit form:
+ *  1. images returned by the scanner screen become document drafts;
+ *  2. every new image draft is OCR'd on-device (in the background), text stored on the draft;
+ *  3. OP-ticket text is mined for fields that are filled ONLY when the form field is still empty.
+ */
+export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake {
+  const docs = useWatch({ control: form.control, name: 'docs' });
+  const scanned = useScanStore((s) => s.results);
+  const hospitals = useDbQuery((db) => listHospitals(db), []);
+  const doctors = useDbQuery((db) => listDoctors(db), []);
+  const hospitalsRef = useRef(hospitals.data ?? []);
+  const doctorsRef = useRef(doctors.data ?? []);
+  const attempted = useRef(new Set<string>());
+  const [detected, setDetected] = useState<DetectedFields>({});
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [doctorSuggestion, setDoctorSuggestion] = useState<string | null>(null);
+
+  const applyExtraction = (text: string) => {
+    const found = extractOpTicketFields(text, hospitalsRef.current, doctorsRef.current);
+    const values = form.getValues();
+    const flags: DetectedFields = {};
+
+    if (found.opNumber && !values.opNumber.trim()) {
+      form.setValue('opNumber', found.opNumber, { shouldDirty: true });
+      flags.opNumber = true;
+    }
+    // The date starts as "today"; only replace it if the user has not chosen one.
+    const dateTouched = form.getFieldState('visitDate', form.formState).isDirty;
+    if (found.date && !dateTouched && found.date <= todayIso()) {
+      form.setValue('visitDate', found.date, { shouldDirty: true });
+      flags.visitDate = true;
+    }
+    if (found.hospitalId && !values.hospitalId) {
+      form.setValue('hospitalId', found.hospitalId, { shouldDirty: true });
+      flags.hospitalId = true;
+    } else if (found.hospitalName && !values.hospitalId) {
+      setSuggestion(found.hospitalName);
+    }
+    if (found.doctorId && !values.doctorId) {
+      form.setValue('doctorId', found.doctorId, { shouldDirty: true });
+      flags.doctorId = true;
+      // A saved doctor also tells us the hospital when none was detected.
+      const doc = doctorsRef.current.find((d) => d.id === found.doctorId);
+      if (doc?.hospitalId && !form.getValues('hospitalId')) {
+        form.setValue('hospitalId', doc.hospitalId, { shouldDirty: true });
+        flags.hospitalId = true;
+        setSuggestion(null);
+      }
+    } else if (found.doctorName && !values.doctorId) {
+      setDoctorSuggestion(found.doctorName);
+    }
+    for (const key of ['reason', 'diagnosis', 'notes'] as const) {
+      const v = found[key];
+      if (v && !values[key].trim()) {
+        form.setValue(key, v, { shouldDirty: true });
+        flags[key] = true;
+      }
+    }
+    if (found.department && !values.department.trim()) {
+      form.setValue('department', found.department, { shouldDirty: true });
+      flags.department = true;
+    }
+    if (found.feePaise && values.expenses.length === 0) {
+      form.setValue(
+        'expenses',
+        [{ key: newId(), category: 'consultation', amount: found.feePaise }],
+        { shouldDirty: true },
+      );
+      toast.info('Detected a fee and added it as an expense — please check.');
+    }
+    if (Object.keys(flags).length > 0) setDetected((d) => ({ ...d, ...flags }));
+  };
+
+  useEffect(() => {
+    hospitalsRef.current = hospitals.data ?? [];
+    doctorsRef.current = doctors.data ?? [];
+  });
+
+  // 1. Pick up images returned by /scan.
+  useEffect(() => {
+    if (scanned.length === 0) return;
+    const batch = useScanStore.getState().take();
+    const next = [...form.getValues('docs')];
+    for (const r of batch) {
+      next.push({
+        key: newId(),
+        existingId: null,
+        uri: r.uri,
+        mimeType: r.mimeType,
+        type: defaultDocType(next),
+        ocrText: null,
+      });
+    }
+    form.setValue('docs', next, { shouldDirty: true });
+  }, [scanned, form]);
+
+  // 2 + 3. OCR each new image draft once, then extract fields from OP tickets.
+  useEffect(() => {
+    for (const d of docs) {
+      if (d.existingId || d.ocrText !== null || d.mimeType === 'application/pdf') continue;
+      if (attempted.current.has(d.key)) continue;
+      attempted.current.add(d.key);
+
+      void recognizeText(d.uri).then((text) => {
+        const current = form.getValues('docs');
+        const doc = current.find((x) => x.key === d.key);
+        if (!doc) return; // removed while OCR was running
+        form.setValue(
+          'docs',
+          current.map((x) => (x.key === d.key ? { ...x, ocrText: text } : x)),
+          { shouldDirty: true },
+        );
+        if (doc.type === 'op_ticket' && text.trim()) applyExtraction(text);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docs]);
+
+  return {
+    detected,
+    hospitalSuggestion: suggestion,
+    dismissSuggestion: () => setSuggestion(null),
+    doctorSuggestion,
+    dismissDoctorSuggestion: () => setDoctorSuggestion(null),
+  };
+}

@@ -1,0 +1,22 @@
+# Minimal Supabase CLI config. Create the project at https://supabase.com, then run
+#   supabase link --project-ref <ref>
+project_id = "carevault"
+
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.parse-document]
+verify_jwt = false  # the function authenticates the caller itself (auth.getUser)
+import_map = "./functions/parse-document/deno.json"
+
+[functions.assistant]
+verify_jwt = false  # authenticates the caller itself
+import_map = "./functions/assistant/deno.json"
+
+[functions.transcribe]
+verify_jwt = false  # authenticates the caller itself
+import_map = "./functions/transcribe/deno.json"
+
+[functions.cloud-backup]
+verify_jwt = false  # authenticates the caller itself
+import_map = "./functions/cloud-backup/deno.json"

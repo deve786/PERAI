@@ -31,7 +31,10 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "USE_EXACT_ALARM",
         "SCHEDULE_EXACT_ALARM",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
       ],
       "googleServicesFile": "./google-services.json"
     },
@@ -52,7 +55,13 @@
       "expo-asset",
       "expo-font",
       "expo-background-task",
-      "expo-sqlite",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true,
+          "enableFTS": true
+        }
+      ],
       [
         "expo-audio",
         {
@@ -128,6 +137,22 @@
             "image/*"
           ],
           "disableIOS": true
+        }
+      ],
+      "expo-secure-store",
+      "expo-image",
+      "react-native-blob-util",
+      "react-native-zip-archive",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "PERAI uses the camera to scan receipts, bills and hospital papers."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock your health locker with Face ID."
         }
       ]
     ],
