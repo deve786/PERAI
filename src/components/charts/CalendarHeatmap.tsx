@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { heatRamp, heatWeeks, type HeatCell } from '../../charts/chartLogic';
 import { useTheme } from '../../ThemeContext';
@@ -50,7 +50,7 @@ export function CalendarHeatmap({ from, to, totals, width, format, noun }: Props
   const { colors, scheme } = useTheme();
   const styles = makeStyles(colors);
   const [picked, setPicked] = useState<HeatCell | null>(null);
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const weeks = useMemo(() => heatWeeks(from, to, totals), [from, to, totals]);
   const ramp = useMemo(() => heatRamp(colors.moss, colors.surface), [colors.moss, colors.surface]);

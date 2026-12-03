@@ -353,7 +353,7 @@ export default function PassbookScreen() {
                   : 'No transactions recorded across your accounts yet.'
               }
             />
-          ) : null
+          ) : undefined
         }
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"

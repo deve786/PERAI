@@ -118,7 +118,7 @@ export default function NotesScreen() {
                 ))}
               </ScrollView>
             </View>
-          ) : null
+          ) : undefined
         }
         renderItem={({ item: n }) => {
           const preview = notePreview(n);
@@ -158,7 +158,7 @@ export default function NotesScreen() {
             ) : (
               <Empty icon="search-outline" title="No notes match" hint="Try another word or category." />
             )
-          ) : null
+          ) : undefined
         }
       />
 

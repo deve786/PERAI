@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -124,7 +124,7 @@ export default function AskScreen() {
   // started for you, with the cursor at its end, and nothing is sent until
   // you finish it.
   const { prefill } = useLocalSearchParams<{ prefill?: string }>();
-  const askInput = useRef<TextInput>(null);
+  const askInput = useRef<ComponentRef<typeof TextInput>>(null);
   // Taken into the box once per arrival, during render; the parameter is then
   // cleared, so the same start can be offered again next time.
   const [takenPrefill, setTakenPrefill] = useState<string | null>(null);
@@ -186,7 +186,7 @@ export default function AskScreen() {
 
   // The newest exchange is scrolled to the top of the view when it appears,
   // so a long answer is read from its start rather than its end.
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollToNewest = useRef(false);
   const onNewestLayout = useCallback((event: LayoutChangeEvent) => {
     if (!scrollToNewest.current) return;

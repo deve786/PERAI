@@ -49,6 +49,8 @@
         }
       ],
       "expo-status-bar",
+      "expo-asset",
+      "expo-font",
       "expo-background-task",
       "expo-sqlite",
       [

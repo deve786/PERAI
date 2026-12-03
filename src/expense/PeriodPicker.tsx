@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { OVERALL, periodLabel, type Period } from './period';
@@ -24,7 +24,7 @@ export function PeriodPicker({
   const { c } = useTheme();
   const { width } = useWindowDimensions();
   const [open, setOpen] = useState(false);
-  const button = useRef<View>(null);
+  const button = useRef<ComponentRef<typeof View>>(null);
   // Where the list opens: under the button, lined up with whichever edge is
   // nearer the screen side. Falls back to the top right if not measured.
   const [anchor, setAnchor] = useState<{ top: number; left?: number; right?: number }>({ top: 96, right: 20 });

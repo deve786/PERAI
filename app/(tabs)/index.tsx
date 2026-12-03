@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   KeyboardAvoidingView,
@@ -81,7 +81,7 @@ export default function CaptureScreen() {
   const router = useRouter();
   // Set by a long press on the Record tab: start talking, or start typing.
   const { start } = useLocalSearchParams<{ start?: string }>();
-  const input = useRef<TextInput>(null);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   /** The entry open in the quick-look sheet, if any. */
   const [openEntry, setOpenEntry] = useState<Memory | null>(null);
   const [text, setText] = useState('');

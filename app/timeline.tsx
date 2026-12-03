@@ -169,7 +169,7 @@ export default function TimelineScreen() {
           </View>
         )}
         ListEmptyComponent={
-          loading ? null : filtered ? (
+          loading ? undefined : filtered ? (
             <Empty
               icon="search-outline"
               title="Nothing matches"

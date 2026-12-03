@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Platform, View, type ViewProps } from 'react-native';
 
 /**
@@ -12,7 +12,7 @@ import { Keyboard, Platform, View, type ViewProps } from 'react-native';
  * keyboard, that distance is zero and nothing is added.
  */
 export function KeyboardLift({ style, children, onLayout, ...rest }: ViewProps) {
-  const box = useRef<View>(null);
+  const box = useRef<ComponentRef<typeof View>>(null);
   // Top edge of the keyboard on screen while it is open, else null.
   const keyboardTop = useRef<number | null>(null);
   const [lift, setLift] = useState(0);
