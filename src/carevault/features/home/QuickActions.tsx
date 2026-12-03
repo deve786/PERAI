@@ -40,7 +40,7 @@ export function QuickActions() {
           style={{ width: '31.5%' }}
           className="min-h-20 items-center justify-center gap-1 rounded-card border border-neutral-200 bg-white px-1 py-2 active:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900"
         >
-          <a.icon size={24} color="#0F9D8A" />
+          <a.icon size={24} color="#3E7A5A" />
           <Text className="text-center text-sm font-medium text-neutral-800 dark:text-neutral-100">
             {a.label}
           </Text>

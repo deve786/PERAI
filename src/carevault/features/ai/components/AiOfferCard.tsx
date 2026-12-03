@@ -15,7 +15,7 @@ export function AiOfferCard() {
   return (
     <View className="gap-3 rounded-card border border-accent bg-accent-soft p-4 dark:bg-neutral-900">
       <View className="flex-row items-center gap-2">
-        <Sparkles size={22} color="#0F9D8A" />
+        <Sparkles size={22} color="#3E7A5A" />
         <Text className="text-lg font-semibold text-neutral-900 dark:text-neutral-50">
           {strings.ai.offerTitle}
         </Text>

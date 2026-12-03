@@ -46,7 +46,7 @@ export function AppLockController() {
       className="absolute inset-0 items-center justify-center gap-3 bg-white dark:bg-neutral-950"
       style={{ zIndex: 9999, elevation: 9999 }}
     >
-      <ShieldCheck size={56} color="#0F9D8A" />
+      <ShieldCheck size={56} color="#3E7A5A" />
       <Text className="text-xl font-semibold text-neutral-900 dark:text-neutral-50">
         {strings.app.name}
       </Text>

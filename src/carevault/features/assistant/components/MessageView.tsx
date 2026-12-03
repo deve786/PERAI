@@ -102,7 +102,7 @@ export function MessageView({ message: m, tools, onRegenerate }: Props) {
   return (
     <View className="max-w-[95%] gap-2 self-start rounded-card border border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900">
       <View className="flex-row items-center gap-1">
-        <Sparkles size={14} color="#0F9D8A" />
+        <Sparkles size={14} color="#3E7A5A" />
         <Text className="text-xs font-semibold text-accent">AI</Text>
         {m.error ? <Text className="text-xs text-red-600"> · {m.error}</Text> : null}
       </View>
@@ -124,7 +124,7 @@ export function MessageView({ message: m, tools, onRegenerate }: Props) {
             height={90}
             hideRules
             hideDataPoints={false}
-            color="#0F9D8A"
+            color="#3E7A5A"
             thickness={2}
             spacing={Math.max(20, 220 / series.values.length)}
             initialSpacing={6}
@@ -183,7 +183,7 @@ export function MessageView({ message: m, tools, onRegenerate }: Props) {
           className="h-10 w-10 items-center justify-center"
           onPress={() => void setFeedback(db, m.id, m.feedback === 'up' ? null : 'up')}
         >
-          <ThumbsUp size={18} color={m.feedback === 'up' ? '#0F9D8A' : '#6B7280'} />
+          <ThumbsUp size={18} color={m.feedback === 'up' ? '#3E7A5A' : '#6B7280'} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

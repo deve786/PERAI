@@ -137,7 +137,7 @@ export default function BackupScreen() {
 
       <Card className="gap-3">
         <View className="flex-row items-center gap-2">
-          <DatabaseBackup size={22} color="#0F9D8A" />
+          <DatabaseBackup size={22} color="#3E7A5A" />
           <Text
             accessibilityRole="header"
             className="text-lg font-semibold text-neutral-900 dark:text-neutral-50"
@@ -177,7 +177,7 @@ export default function BackupScreen() {
 
       <Card className="gap-3">
         <View className="flex-row items-center gap-2">
-          <FileUp size={22} color="#0F9D8A" />
+          <FileUp size={22} color="#3E7A5A" />
           <Text
             accessibilityRole="header"
             className="text-lg font-semibold text-neutral-900 dark:text-neutral-50"

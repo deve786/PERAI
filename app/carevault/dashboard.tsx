@@ -84,7 +84,7 @@ export default function DashboardScreen() {
       >
         <Title>{`Visits in ${year}: ${d.visits.count}`}</Title>
         <BarChart
-          data={bars(d.visits.perMonth, '#0F9D8A')}
+          data={bars(d.visits.perMonth, '#3E7A5A')}
           width={chartW}
           height={120}
           barWidth={Math.max(8, chartW / 24)}
@@ -190,7 +190,7 @@ export default function DashboardScreen() {
                         {diff} since previous
                       </Text>
                     ) : null}
-                    <Sparkline values={t.spark} color="#0F9D8A" />
+                    <Sparkline values={t.spark} color="#3E7A5A" />
                   </Card>
                 </View>
               );

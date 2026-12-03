@@ -21,12 +21,13 @@ export function describeStage(stage: AskStage | null): string {
   if (!stage || stage.step === 'searching') return 'Searching your record…';
   if (stage.step === 'writing') return 'Writing the answer…';
 
-  const { memories, documents, websites, messages, expenses } = stage.found;
+  const { memories, documents, websites, messages, health, expenses } = stage.found;
   const parts = [
     memories > 0 ? plural(memories, 'note') : null,
     documents > 0 ? plural(documents, 'document') : null,
     websites > 0 ? plural(websites, 'website') : null,
     messages > 0 ? plural(messages, 'message') : null,
+    health > 0 ? plural(health, 'health record') : null,
     expenses ? 'your expenses' : null,
   ].filter((part): part is string => part !== null);
 

@@ -131,7 +131,7 @@ export const profiles = sqliteTable('profiles', {
   chronicConditions: text('chronic_conditions'),
   phone: text('phone'),
   photoPath: text('photo_path'),
-  color: text('color').notNull().default('#0F9D8A'),
+  color: text('color').notNull().default('#3E7A5A'),
   isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
 });
 

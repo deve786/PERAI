@@ -24,7 +24,7 @@ export function VisitHero({ visit: v, hospital, doctor }: Props) {
       <View className="gap-2 rounded-card border border-accent bg-accent-soft p-4 dark:border-neutral-700 dark:bg-neutral-900">
         <View className="flex-row items-start gap-3">
           <View className="h-11 w-11 items-center justify-center rounded-full bg-white dark:bg-neutral-800">
-            <Building2 size={22} color="#0F9D8A" />
+            <Building2 size={22} color="#3E7A5A" />
           </View>
           <View className="flex-1">
             <Text
@@ -43,7 +43,7 @@ export function VisitHero({ visit: v, hospital, doctor }: Props) {
 
         {doctor || v.department ? (
           <View className="flex-row items-center gap-2">
-            <Stethoscope size={18} color="#0F9D8A" />
+            <Stethoscope size={18} color="#3E7A5A" />
             <Text className="flex-1 text-base text-neutral-800 dark:text-neutral-200">
               {[doctor?.name, v.department].filter(Boolean).join(' · ')}
             </Text>
@@ -52,7 +52,7 @@ export function VisitHero({ visit: v, hospital, doctor }: Props) {
 
         <View className="flex-row flex-wrap items-center gap-2">
           <View className="flex-row items-center gap-2">
-            <CalendarDays size={18} color="#0F9D8A" />
+            <CalendarDays size={18} color="#3E7A5A" />
             <Text className="text-base font-medium text-neutral-800 dark:text-neutral-200">
               {formatDisplayDate(v.visitDate)}
             </Text>

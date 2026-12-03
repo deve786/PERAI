@@ -9,6 +9,7 @@ import { timeLabel, shortDate } from '@/format';
 import { useTheme } from '@/expense/theme';
 import { Button, Card, Field, Row, Screen, T, TopBar } from '@/expense/ui';
 import { KeyboardLift } from '@/components/KeyboardLift';
+import { HealthBackupCard } from '@/components/HealthBackupCard';
 
 /** Round tinted icon beside a title and a line or two of explanation. */
 function StatusCard({ icon, tone, title, children }: {
@@ -107,6 +108,8 @@ export default function AccountScreen() {
           contentContainerStyle={{ padding: 20, paddingTop: 18, paddingBottom: 40, gap: 16 }}
           keyboardShouldPersistTaps="handled"
         >
+          <HealthBackupCard />
+
           {!isConfigured() ? (
             <StatusCard icon="phone-portrait-outline" tone={c.warn} title="Stored on this phone only">
               <T size={14} sub style={{ lineHeight: 20 }}>

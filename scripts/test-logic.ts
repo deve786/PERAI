@@ -14,6 +14,7 @@ import { matchShopRule, shopFor, suggestRuleText } from '../src/expense/shopRule
 import { autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
+import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
 import {
   guessDateRange,
@@ -428,17 +429,17 @@ section('what the waiting answer says');
   check('it starts by searching', describeStage(null) === 'Searching your record…');
   check(
     'it names what it found',
-    describeStage({ step: 'reading', found: { memories: 0, documents: 3, websites: 0, messages: 12, expenses: true } }) ===
+    describeStage({ step: 'reading', found: { memories: 0, documents: 3, websites: 0, messages: 12, health: 0, expenses: true } }) ===
       'Reading 3 documents, 12 messages and your expenses…',
-    describeStage({ step: 'reading', found: { memories: 0, documents: 3, websites: 0, messages: 12, expenses: true } })
+    describeStage({ step: 'reading', found: { memories: 0, documents: 3, websites: 0, messages: 12, health: 0, expenses: true } })
   );
   check(
     'one of a thing is singular',
-    describeStage({ step: 'reading', found: { memories: 1, documents: 0, websites: 0, messages: 0, expenses: false } }) === 'Reading 1 note…'
+    describeStage({ step: 'reading', found: { memories: 1, documents: 0, websites: 0, messages: 0, health: 0, expenses: false } }) === 'Reading 1 note…'
   );
   check(
     'finding nothing says so',
-    describeStage({ step: 'reading', found: { memories: 0, documents: 0, websites: 0, messages: 0, expenses: false } }).startsWith('Nothing')
+    describeStage({ step: 'reading', found: { memories: 0, documents: 0, websites: 0, messages: 0, health: 0, expenses: false } }).startsWith('Nothing')
   );
   check('then it writes', describeStage({ step: 'writing' }) === 'Writing the answer…');
 }
@@ -2962,6 +2963,31 @@ section('telegram keyword push (server)');
   check('one push per post, naming every keyword', push.title === '“cargo”, “Kochi” in PortNews');
   check('the push carries what the app needs to open the post', push.data.kind === 'telegram-keyword' && push.data.channel === 'PortNews' && push.data.messageId === 41 && push.data.source === 'server');
   check('the push body says where it was found', push.body.startsWith('In the message:'));
+}
+
+section('health records as an Ask source');
+{
+  const rec = (id: string, kind: HealthKind, date: string, text: string): HealthRecord => ({ id, kind, visitId: kind === 'visit' ? id : null, title: id, date, text });
+  const records: HealthRecord[] = [
+    rec('v1', 'visit', '2026-03-02', 'Visit on 2026-03-02 · at Sunrise Hospital · with Dr Rao · diagnosis: viral fever · notes: rest and fluids'),
+    rec('v2', 'visit', '2026-08-10', 'Visit on 2026-08-10 · at City Clinic · with Dr Menon · diagnosis: knee pain'),
+    rec('m1', 'medicine', '2026-03-02', 'Medicine Paracetamol 500 mg · status active · pattern 1-0-1'),
+    rec('m2', 'medicine', '2025-01-05', 'Medicine Cetirizine 10 mg · status stopped'),
+    rec('l1', 'lab', '2026-08-11', 'Lab result HbA1c · value 6.1 % · tested on 2026-08-11'),
+    rec('l2', 'lab', '2026-02-01', 'Lab result Haemoglobin · value 13 g/dL · tested on 2026-02-01'),
+  ];
+  const ids = (q: string, limit?: number) => pickHealthRecords(q, records, limit).map((r) => r.id);
+  check('filler words are not search terms', !healthTerms('show me my health records for fever').includes('records'), healthTerms('show me my health records for fever'));
+  check('a named condition finds its visit', ids('when did I have fever').join() === 'v1', ids('when did I have fever'));
+  check("a doctor's name finds the visit", ids('what did Dr Menon say').join() === 'v2', ids('what did Dr Menon say'));
+  check('a lab name finds the lab', ids('what was my hba1c')[0] === 'l1', ids('what was my hba1c'));
+  check('a record well below the best match is dropped', !ids('fever at Sunrise Hospital with Dr Rao').includes('v2'), ids('fever at Sunrise Hospital with Dr Rao'));
+  check('asking about medicines with no matching word gives the medicines', ids('what medicines am I taking').sort().join() === 'm1,m2', ids('what medicines am I taking'));
+  check('a question about something else finds nothing', ids('how much did I spend on petrol').length === 0, ids('how much did I spend on petrol'));
+  check('the cap is respected', ids('what medicines am I taking', 1).length === 1);
+  check('a record is cited by its reference id', renderHealthRecord(records[0], 'H3').startsWith('[H3] Visit on'));
+  check('kinds are read from the question', kindsAsked('my blood test report').has('lab') && kindsAsked('is my bp ok').has('vital'));
+  check('parts that are missing are skipped when joining', joinParts(['a', null, '', false, 'b']) === 'a · b');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

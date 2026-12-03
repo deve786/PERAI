@@ -137,7 +137,7 @@ export default function PrepScreen() {
             className="min-h-12 flex-row items-center gap-3"
           >
             {q.asked ? (
-              <CheckSquare size={24} color="#0F9D8A" />
+              <CheckSquare size={24} color="#3E7A5A" />
             ) : (
               <Square size={24} color="#6B7280" />
             )}
@@ -230,7 +230,7 @@ export default function PrepScreen() {
             }
             className="min-h-12 flex-row items-center gap-3"
           >
-            {on ? <CheckSquare size={24} color="#0F9D8A" /> : <Square size={24} color="#6B7280" />}
+            {on ? <CheckSquare size={24} color="#3E7A5A" /> : <Square size={24} color="#6B7280" />}
             <Text className="flex-1 text-base text-neutral-800 dark:text-neutral-200">
               {DOC_TYPE_META[d.type].label} · {formatDisplayDate(d.createdAt.slice(0, 10))}
             </Text>
@@ -274,7 +274,7 @@ export default function PrepScreen() {
           className="min-h-12 flex-row items-center gap-3"
         >
           {c.done ? (
-            <CheckSquare size={24} color="#0F9D8A" />
+            <CheckSquare size={24} color="#3E7A5A" />
           ) : (
             <Square size={24} color="#6B7280" />
           )}

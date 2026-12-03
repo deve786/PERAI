@@ -4,7 +4,6 @@ import { addDays, format, startOfDay, subDays } from 'date-fns';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Text } from '@cv/components/ui/Text';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, EmptyState, Input, PickerSheet, SegmentedControl } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';
@@ -40,7 +39,6 @@ type Tab = 'today' | 'current' | 'past';
 const clock = (iso: string): string => format(new Date(iso), 'h:mm a');
 
 export default function MedicinesScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const db = useDb();
   const profile = useCurrentProfile();
@@ -53,7 +51,7 @@ export default function MedicinesScreen() {
   }, [db]);
 
   return (
-    <View className="flex-1 bg-neutral-50 dark:bg-neutral-950" style={{ paddingTop: insets.top }}>
+    <View className="flex-1 bg-neutral-50 dark:bg-neutral-950">
       <View className="flex-row items-center justify-between px-4 pb-2 pt-4">
         <Text
           accessibilityRole="header"

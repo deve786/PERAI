@@ -4,7 +4,6 @@ import { Building2, Plus, Search, Stethoscope } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '@cv/components/ui/Text';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, Input, SegmentedControl, useThemeColors } from '@cv/components/ui';
 import { useDbQuery } from '@cv/db/useDbQuery';
@@ -21,7 +20,6 @@ type Tab = 'hospitals' | 'doctors';
 
 export default function DirectoryScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const profileId = useAppStore((s) => s.currentProfileId);
   const [tab, setTab] = useState<Tab>('hospitals');
@@ -35,7 +33,7 @@ export default function DirectoryScreen() {
   const doctors = useDbQuery((db) => listDoctors(db, { profileId, search }), [profileId, search]);
 
   return (
-    <View className="flex-1 bg-white dark:bg-neutral-950" style={{ paddingTop: insets.top }}>
+    <View className="flex-1 bg-white dark:bg-neutral-950">
       <View className="gap-3 px-4 pb-3 pt-4">
         <Text
           accessibilityRole="header"

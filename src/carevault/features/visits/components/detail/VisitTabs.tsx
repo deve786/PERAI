@@ -64,7 +64,7 @@ function InfoRow({
   return (
     <View className="flex-row gap-3">
       <View className="mt-0.5 h-8 w-8 items-center justify-center rounded-full bg-accent-soft dark:bg-neutral-800">
-        <Icon size={16} color="#0F9D8A" />
+        <Icon size={16} color="#3E7A5A" />
       </View>
       <View className="flex-1">
         <Text className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
@@ -118,7 +118,7 @@ export function OverviewTab({ d, related }: OverviewProps) {
       {v.followUpDate ? (
         <Card className="gap-3 border-accent">
           <View className="flex-row items-center gap-3">
-            <CalendarCheck size={26} color="#0F9D8A" />
+            <CalendarCheck size={26} color="#3E7A5A" />
             <View className="flex-1">
               <Text className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                 Follow-up
@@ -211,7 +211,7 @@ export function OverviewTab({ d, related }: OverviewProps) {
                     onPress={() => void Linking.openURL(`tel:${d.hospital?.phone}`)}
                     className="min-h-12 flex-row items-center gap-2"
                   >
-                    <Phone size={18} color="#0F9D8A" />
+                    <Phone size={18} color="#3E7A5A" />
                     <Text className="text-base font-medium text-accent">{d.hospital.phone}</Text>
                   </Pressable>
                 ) : null}
@@ -237,7 +237,7 @@ export function OverviewTab({ d, related }: OverviewProps) {
                     onPress={() => void Linking.openURL(`tel:${d.doctor?.phone}`)}
                     className="min-h-12 flex-row items-center gap-2"
                   >
-                    <Phone size={18} color="#0F9D8A" />
+                    <Phone size={18} color="#3E7A5A" />
                     <Text className="text-base font-medium text-accent">{d.doctor.phone}</Text>
                   </Pressable>
                 ) : null}

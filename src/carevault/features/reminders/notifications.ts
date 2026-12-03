@@ -21,7 +21,7 @@ export async function ensureReminderChannel(): Promise<void> {
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: 'Follow-up reminders',
     importance: AndroidImportance.HIGH,
-    lightColor: '#0F9D8A',
+    lightColor: '#3E7A5A',
   });
 }
 

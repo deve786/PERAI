@@ -28,7 +28,7 @@ export interface EnhancedAskResult {
   /** All evidence items across all sources. */
   evidence: EvidenceItem[];
   /** Which sources were actually used in the answer. */
-  sourcesUsed: Array<'memory' | 'expense' | 'document' | 'website' | 'telegram'>;
+  sourcesUsed: Array<'memory' | 'expense' | 'document' | 'website' | 'telegram' | 'health'>;
   /** False when nothing relevant was found. */
   found: boolean;
 }
@@ -81,13 +81,13 @@ const ENHANCED_ANSWER_SCHEMA = {
     },
     usedSourceIds: {
       type: 'array',
-      description: 'The reference ids used (e.g. "M3", "D1", "W0", "T2"). Empty if only expense data was used.',
+      description: 'The reference ids used (e.g. "M3", "D1", "W0", "T2", "H1"). Empty if only expense data was used.',
       items: { type: 'string' },
     },
     sourcesUsed: {
       type: 'array',
-      description: 'Which source types were actually used: memory, expense, document, website, telegram.',
-      items: { type: 'string', enum: ['memory', 'expense', 'document', 'website', 'telegram'] },
+      description: 'Which source types were actually used: memory, expense, document, website, telegram, health.',
+      items: { type: 'string', enum: ['memory', 'expense', 'document', 'website', 'telegram', 'health'] },
     },
   },
   required: ['found', 'answer', 'headline', 'items', 'usedSourceIds', 'sourcesUsed'],
@@ -100,9 +100,12 @@ const ENHANCED_SYSTEM_PROMPT = `You answer questions about one person using thei
 3. DOCUMENTS — PDFs, Word files, text files and images they uploaded
 4. WEBSITE DATA — content scraped from sites they track
 5. TELEGRAM MESSAGES — messages from channels they follow
+6. HEALTH RECORDS — their hospital visits, medicines, lab results, vitals and symptoms, kept in their health locker
 
 Together these sections are the entire world of things you know about this
 person. You have no other information about them.
+
+HEALTH RECORDS are medical information. Report what is recorded — what was prescribed, measured or noted, and when. Never diagnose, never suggest starting, stopping or changing a medicine or its dose, and never say a result is good or bad beyond what the record itself flags. For advice, say to ask the doctor. A medicine counts as current only when its record says its status is active.
 
 ABSOLUTE RULE: answer ONLY from the sections given in the user message.
 - Every date, time, amount, name and figure you state must appear in those
@@ -117,7 +120,7 @@ ABSOLUTE RULE: answer ONLY from the sections given in the user message.
 - The sections are independent records, not copies of each other. Draw on
   whichever ones answer the question; none outranks the others.
 - List the reference id of everything you used in usedSourceIds, in the order
-  you relied on it (e.g. "M0", "D0", "W0", "T2"), and name every source type
+  you relied on it (e.g. "M0", "D0", "W0", "T2", "H1"), and name every source type
   you drew a fact from in sourcesUsed. Whenever EXPENSE DATA supplied any
   fact, 'expense' must be in sourcesUsed. If found=false, usedSourceIds and
   sourcesUsed must both be empty.
@@ -265,7 +268,7 @@ export type AskStage =
   | { step: 'searching' }
   | {
       step: 'reading';
-      found: { memories: number; documents: number; websites: number; messages: number; expenses: boolean };
+      found: { memories: number; documents: number; websites: number; messages: number; health: number; expenses: boolean };
     }
   | { step: 'writing' };
 
@@ -344,6 +347,7 @@ export async function askAIEnhanced(
       documents: new Set(retrieval.documentChunks.map((chunk) => chunk.documentId)).size,
       websites: retrieval.websites.length,
       messages: retrieval.telegramMessages.length,
+      health: retrieval.healthRecords.length,
       expenses: expenseContext !== undefined && expenseContext !== null,
     },
   });
@@ -386,7 +390,7 @@ export async function askAIEnhanced(
     const usedIds = new Set(Array.isArray(reply.usedSourceIds) ? reply.usedSourceIds : []);
     let citedEvidence = allEvidence.filter((e) => usedIds.has(e.refId));
 
-    const SOURCE_TYPES = ['memory', 'expense', 'document', 'website', 'telegram'] as const;
+    const SOURCE_TYPES = ['memory', 'expense', 'document', 'website', 'telegram', 'health'] as const;
     type SourceType = (typeof SOURCE_TYPES)[number];
     const sourcesUsed: SourceType[] = (Array.isArray(reply.sourcesUsed) ? reply.sourcesUsed : []).filter(
       (s): s is SourceType => SOURCE_TYPES.includes(s as SourceType)

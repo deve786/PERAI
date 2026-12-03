@@ -213,7 +213,7 @@ export default function CloudBackupScreen() {
                       wifi.refresh(),
                     )
                   }
-                  trackColor={{ true: '#0F9D8A' }}
+                  trackColor={{ true: '#3E7A5A' }}
                 />
               }
             />

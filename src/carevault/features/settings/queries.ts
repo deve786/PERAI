@@ -11,6 +11,8 @@ export const SETTING_DEFAULTS = {
   block_screenshots: 'true',
   biometrics_enabled: 'false',
   pin_enabled: 'true',
+  /** PERAI's Ask may read health records. On by default; switch off in CareVault settings. */
+  ask_include_health: 'true',
   cloud_wifi_only: 'true',
   last_backup_at: '',
   recent_searches: '[]',

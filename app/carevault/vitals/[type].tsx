@@ -75,7 +75,7 @@ export default function VitalDetail() {
   const line1 = rows.map((r) => ({
     value: disp(r.value1),
     label: format(new Date(r.measuredAt), 'd MMM'),
-    dataPointColor: '#0F9D8A',
+    dataPointColor: '#3E7A5A',
   }));
   const line2 =
     type === 'bp'
@@ -126,7 +126,7 @@ export default function VitalDetail() {
             maxValue={maxV}
             spacing={Math.max(28, (width - 140) / Math.max(1, line1.length - 1))}
             initialSpacing={12}
-            color1="#0F9D8A"
+            color1="#3E7A5A"
             color2={type === 'bp' ? '#2563EB' : '#B45309'}
             thickness={3}
             hideRules

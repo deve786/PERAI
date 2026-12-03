@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BLOOD_GROUPS, RELATIONS } from '@cv/db/schema';
 
 export const PROFILE_COLORS = [
-  '#0F9D8A',
+  '#3E7A5A',
   '#2563EB',
   '#9333EA',
   '#DB2777',

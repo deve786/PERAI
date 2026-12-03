@@ -43,7 +43,7 @@ export function ExplainButton({
       }
       className="min-h-10 flex-row items-center gap-1 self-start rounded-full border border-accent px-3"
     >
-      <Sparkles size={16} color="#0F9D8A" />
+      <Sparkles size={16} color="#3E7A5A" />
       <Text className="text-sm font-medium text-accent">{label}</Text>
     </Pressable>
   );

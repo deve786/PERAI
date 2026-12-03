@@ -119,7 +119,7 @@ export default function SummaryScreen() {
                 accessibilityLabel={t.label}
                 value={o[t.key]}
                 onValueChange={(v) => setO({ ...o, [t.key]: v })}
-                trackColor={{ true: '#0F9D8A' }}
+                trackColor={{ true: '#3E7A5A' }}
               />
             }
           />

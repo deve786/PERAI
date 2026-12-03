@@ -39,7 +39,7 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (!db) {
     return (
       <View className="flex-1 items-center justify-center bg-white dark:bg-neutral-950">
-        <ActivityIndicator size="large" color="#0F9D8A" />
+        <ActivityIndicator size="large" color="#3E7A5A" />
       </View>
     );
   }

@@ -4,7 +4,6 @@ import { FileText, Plus, Search, SlidersHorizontal } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Text } from '@cv/components/ui/Text';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Chip, EmptyState, useThemeColors } from '@cv/components/ui';
 import type { DocumentType } from '@cv/db/schema';
@@ -50,7 +49,6 @@ function greeting(date = new Date()): string {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const profile = useCurrentProfile();
   const profileId = profile?.id ?? null;
@@ -121,7 +119,7 @@ export default function HomeScreen() {
   );
 
   return (
-    <View className="flex-1 bg-white dark:bg-neutral-950" style={{ paddingTop: insets.top }}>
+    <View className="flex-1 bg-white dark:bg-neutral-950">
       <View className="flex-row items-center justify-between px-4 pb-2 pt-3">
         <View className="flex-1 gap-0.5 pr-3">
           <Text className="text-sm text-neutral-500 dark:text-neutral-400">{greeting()}</Text>

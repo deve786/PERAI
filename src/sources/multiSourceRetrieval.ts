@@ -7,6 +7,8 @@ import type { DocumentChunk, TelegramMessage, WebsiteData } from './types';
 import { searchDocumentChunks } from './documents';
 import { searchWebsiteContent } from './websites';
 import { searchTelegramMessages } from './telegram';
+import { searchHealthRecords } from './health';
+import { healthBadge, renderHealthRecord, type HealthRecord } from './healthLogic';
 import { MAX_CONTEXT_MEMORIES, selectRelevantMemories } from '@/ai/retrieval';
 import { renderMemory } from '@/ai/ask';
 import { extractRelevantWebsiteSnippets } from './websiteLogic';
@@ -25,6 +27,8 @@ export interface RetrievalResult {
   documentChunks: DocumentChunk[];
   websites: WebsiteData[];
   telegramMessages: TelegramMessage[];
+  /** Health records from CareVault; empty when the switch in its settings is off. */
+  healthRecords: HealthRecord[];
   /** The period the question named, if any — stated in the prompt so the model knows the scope. */
   range?: { label: string } | null;
   /** How many memories the question could have matched before the slice was taken. */
@@ -43,6 +47,7 @@ export async function retrieveRelevantContent(
     maxDocuments?: number;
     maxWebsites?: number;
     maxTelegram?: number;
+    maxHealth?: number;
   } = {}
 ): Promise<RetrievalResult> {
   const {
@@ -53,14 +58,16 @@ export async function retrieveRelevantContent(
     maxDocuments = 12,
     maxWebsites = 6,
     maxTelegram = 20,
+    maxHealth = 14,
   } = options;
 
   // Retrieve from all sources in parallel
   const memoryResult = selectRelevantMemories(question, allMemories, new Date(nowISO), maxMemories);
-  const [documentChunks, websites, telegramMessages] = await Promise.all([
+  const [documentChunks, websites, telegramMessages, healthRecords] = await Promise.all([
     searchDocumentChunks(question, maxDocuments).catch(() => []),
     searchWebsiteContent(question, maxWebsites).catch(() => []),
     searchTelegramMessages(question, maxTelegram).catch(() => []),
+    searchHealthRecords(question, maxHealth).catch(() => [] as HealthRecord[]),
   ]);
 
   return {
@@ -68,6 +75,7 @@ export async function retrieveRelevantContent(
     documentChunks,
     websites,
     telegramMessages,
+    healthRecords,
     range: memoryResult.range,
     memoryPool: memoryResult.poolSize,
   };
@@ -158,10 +166,18 @@ export function buildUnifiedContext(
     });
   }
 
+  // Health records section (CareVault)
+  if (result.healthRecords.length > 0) {
+    context += '\n\n=== HEALTH RECORDS (from CareVault) ===\n';
+    result.healthRecords.forEach((h, i) => {
+      context += `${renderHealthRecord(h, `H${i}`)}\n`;
+    });
+  }
+
   return context;
 }
 
-export type SourceBadgeKind = 'image' | 'pdf' | 'docx' | 'video' | 'document' | 'text' | 'website' | 'memory' | 'expense';
+export type SourceBadgeKind = 'image' | 'pdf' | 'docx' | 'video' | 'document' | 'text' | 'website' | 'memory' | 'expense' | 'health';
 
 /**
  * Formats an ISO string or date into Indian Standard Time (IST).
@@ -203,7 +219,7 @@ export function formatToIST(isoOrDateStr?: string | null): string {
  */
 export interface EvidenceItem {
   refId: string;
-  type: 'memory' | 'document' | 'website' | 'telegram';
+  type: 'memory' | 'document' | 'website' | 'telegram' | 'health';
   id: string;
   title: string;
   subtitle: string;
@@ -335,6 +351,21 @@ export function formatEvidence(result: RetrievalResult): EvidenceItem[] {
       badgeLabel,
       content: text || '[Media message]',
       metadata: { channelId: t.channelId },
+    });
+  });
+
+  // Add health evidence
+  result.healthRecords.forEach((h, i) => {
+    evidence.push({
+      refId: `H${i}`,
+      type: 'health',
+      id: h.id,
+      title: h.title,
+      subtitle: h.date ? formatToIST(h.date) : '',
+      sourceKind: 'health',
+      badgeLabel: healthBadge(h.kind),
+      content: h.text.substring(0, 200),
+      metadata: { visitId: h.visitId, kind: h.kind },
     });
   });
 

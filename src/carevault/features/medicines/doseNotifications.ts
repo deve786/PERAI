@@ -34,7 +34,7 @@ export async function configureDoseNotifications(): Promise<void> {
     await Notifications.setNotificationChannelAsync(DOSE_CHANNEL, {
       name: 'Medicine reminders',
       importance: AndroidImportance.HIGH,
-      lightColor: '#0F9D8A',
+      lightColor: '#3E7A5A',
       enableVibrate: true,
     });
   }

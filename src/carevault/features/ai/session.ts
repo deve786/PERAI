@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 
-import { aiBackendConfigured, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 
 const CHUNK = 1800; // SecureStore values are limited to ~2 KB
 
@@ -35,7 +35,7 @@ const secureStorage = {
 let client: SupabaseClient | null = null;
 
 export function supabase(): SupabaseClient | null {
-  if (!aiBackendConfigured()) return null;
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   client ??= createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: {
       storage: secureStorage,

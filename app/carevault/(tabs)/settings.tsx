@@ -22,7 +22,6 @@ import {
 import { useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { Text } from '@cv/components/ui/Text';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PickerSheet, SegmentedControl } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';
@@ -62,7 +61,6 @@ function formatClock(hhmm: string): string {
 export default function SettingsScreen() {
   const router = useRouter();
   const db = useDb();
-  const insets = useSafeAreaInsets();
   const profiles = useProfiles();
 
   const autoLock = useAppStore((s) => s.autoLockSeconds);
@@ -112,6 +110,12 @@ export default function SettingsScreen() {
     toast.success('Reminders updated');
   };
 
+  const askHealth = useDbQuery((d) => getSetting(d, 'ask_include_health'), []);
+  const setAskHealth = async (on: boolean) => {
+    await setSetting(db, 'ask_include_health', on ? 'true' : 'false');
+    askHealth.refresh();
+  };
+
   const pickTheme = (pref: ThemePreference) => setThemeMode(pref);
 
   const checkForUpdates = async () => {
@@ -143,7 +147,7 @@ export default function SettingsScreen() {
     <ScrollView
       className="flex-1 bg-neutral-50 dark:bg-neutral-950"
       contentContainerClassName="gap-5 px-4 pb-28"
-      contentContainerStyle={{ paddingTop: insets.top + 16 }}
+      contentContainerStyle={{ paddingTop: 16 }}
     >
       <Text
         accessibilityRole="header"
@@ -185,7 +189,7 @@ export default function SettingsScreen() {
                   accessibilityLabel="Fingerprint or face unlock"
                   value={biometrics}
                   onValueChange={(v) => void toggleBiometrics(v)}
-                  trackColor={{ true: '#0F9D8A' }}
+                  trackColor={{ true: '#3E7A5A' }}
                 />
               }
             />
@@ -235,7 +239,7 @@ export default function SettingsScreen() {
               accessibilityLabel="Block screenshots"
               value={blockShots}
               onValueChange={(v) => void setScreenshotBlock(v)}
-              trackColor={{ true: '#0F9D8A' }}
+              trackColor={{ true: '#3E7A5A' }}
             />
           }
         />
@@ -254,7 +258,7 @@ export default function SettingsScreen() {
       <SettingsSection title="Appearance">
         <View className="gap-2 p-3">
           <View className="flex-row items-center gap-3 px-1">
-            <Palette size={22} color="#0F9D8A" />
+            <Palette size={22} color="#3E7A5A" />
             <Text className="text-base text-neutral-900 dark:text-neutral-50">Theme (same as PERAI)</Text>
           </View>
           <SegmentedControl
@@ -266,6 +270,22 @@ export default function SettingsScreen() {
             }))}
           />
         </View>
+      </SettingsSection>
+
+      <SettingsSection title="PERAI Ask">
+        <SettingsRow
+          icon={Sparkles}
+          label="Answer from health records"
+          detail="PERAI's Ask can read your visits, medicines, labs and vitals to answer. What it needs for a question is sent to the AI."
+          right={
+            <Switch
+              accessibilityLabel="Let Ask use health records"
+              value={askHealth.data !== 'false'}
+              onValueChange={(v) => void setAskHealth(v)}
+              trackColor={{ true: '#3E7A5A' }}
+            />
+          }
+        />
       </SettingsSection>
 
       <SettingsSection title="Smart reading">

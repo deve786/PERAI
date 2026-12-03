@@ -84,7 +84,7 @@ export default function LabTestDetail() {
             initialSpacing={16}
             endSpacing={16}
             thickness={3}
-            color="#0F9D8A"
+            color="#3E7A5A"
             hideRules
             yAxisTextStyle={{ color: '#6B7280', fontSize: 11 }}
             xAxisLabelTextStyle={{ color: '#6B7280', fontSize: 10 }}

@@ -39,7 +39,7 @@ export function seed(raw: DatabaseSync): void {
     allergies: 'Penicillin',
     chronic_conditions: 'Type 2 diabetes',
     phone: '9895011122',
-    color: '#0F9D8A',
+    color: '#3E7A5A',
     is_default: 1,
   });
   ins('profiles', {

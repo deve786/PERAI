@@ -67,6 +67,12 @@ const TRY_ASKING = [
   'Where am I spending the most?',
 ];
 
+/** A health-record answer card opens the visit it came from. */
+function healthVisitId(item: unknown): string | null {
+  const e = item as { type?: string; metadata?: { visitId?: unknown } };
+  return e.type === 'health' && typeof e.metadata?.visitId === 'string' ? e.metadata.visitId : null;
+}
+
 /** Which source(s) a found answer actually drew on — memories, Money data, or multi-source. */
 function sourceLabel(result: AskResult | EnhancedAskResult): string {
   if ('sourcesUsed' in result && result.sourcesUsed) {
@@ -79,6 +85,7 @@ function sourceLabel(result: AskResult | EnhancedAskResult): string {
     if (sources.includes('document')) labels.push('documents');
     if (sources.includes('website')) labels.push('websites');
     if (sources.includes('telegram')) labels.push('Telegram');
+    if (sources.includes('health')) labels.push('health records');
 
     if (labels.length === 1) return `From your ${labels[0]}`;
     if (labels.length === 2) return `From ${labels[0]} and ${labels[1]}`;
@@ -611,7 +618,15 @@ export default function AskScreen() {
                               const badge = 'badgeLabel' in item && item.badgeLabel ? item.badgeLabel : null;
                               const kind = 'sourceKind' in item ? item.sourceKind : null;
                               return (
-                                <View key={item.id} style={styles.evidenceItemCard}>
+                                <Pressable
+                                  key={item.id}
+                                  style={styles.evidenceItemCard}
+                                  disabled={!healthVisitId(item)}
+                                  onPress={() => {
+                                    const visitId = healthVisitId(item);
+                                    if (visitId) router.push(`/carevault/visit/${visitId}` as never);
+                                  }}
+                                >
                                   <View style={styles.evidenceHeaderLine}>
                                     {badge ? (
                                       <View
@@ -639,7 +654,7 @@ export default function AskScreen() {
                                       </Text>
                                     </View>
                                   ) : null}
-                                </View>
+                                </Pressable>
                               );
                             })}
                           </View>

@@ -50,7 +50,7 @@ export default function AssistantThreads() {
           className="min-h-16 flex-row items-center gap-3 rounded-card border border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900"
         >
           {t.pinned ? (
-            <Pin size={18} color="#0F9D8A" />
+            <Pin size={18} color="#3E7A5A" />
           ) : (
             <MessageCircle size={18} color="#6B7280" />
           )}

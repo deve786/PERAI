@@ -120,7 +120,7 @@ export default function AiSettingsScreen() {
               disabled={!configured}
               value={ai.enabled}
               onValueChange={(v) => void ai.setEnabled(v)}
-              trackColor={{ true: '#0F9D8A' }}
+              trackColor={{ true: '#3E7A5A' }}
             />
           }
         />
@@ -133,7 +133,7 @@ export default function AiSettingsScreen() {
               disabled={!configured || !ai.enabled}
               value={ai.sendImages}
               onValueChange={(v) => void ai.setSendImages(v)}
-              trackColor={{ true: '#0F9D8A' }}
+              trackColor={{ true: '#3E7A5A' }}
             />
           }
         />
@@ -220,7 +220,7 @@ export default function AiSettingsScreen() {
                       void setSetting(db, k, v ? 'true' : 'false').then(() => extra.refresh())
                     }
 
-                    trackColor={{ true: '#0F9D8A' }}
+                    trackColor={{ true: '#3E7A5A' }}
                   />
                 }
               />
