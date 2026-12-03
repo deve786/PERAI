@@ -218,4 +218,4 @@ CareVault, the health-records locker, is a module inside this app. Don't mix it 
 - Styling: NativeWind/`className` is used **only** in `src/carevault` and `app/carevault`. PERAI screens use `StyleSheet` and `@/ThemeContext`.
 - Backend: its own Supabase project. Set `EXPO_PUBLIC_CAREVAULT_SUPABASE_URL` and `EXPO_PUBLIC_CAREVAULT_SUPABASE_ANON_KEY` (not the PERAI ones). Edge functions and migrations are kept in `carevault-backend/`.
 - Native: `expo-sqlite` is built with SQLCipher + FTS for the whole app. This needs a full APK build, not OTA. The "no new native dependency" rule above no longer holds for this release.
-- Tests: `npm test` is PERAI's own; `npm run test:carevault` is CareVault's jest suite. 7 DB-backed suites do not start under the merged setup ("require outside the scope of the test code"); they pass in the standalone CareVault repo.
+- Tests: `npm test` is PERAI's own; `npm run test:carevault` is CareVault's jest suite. `jest-environment-node` is pinned to 29.7.0: with 30.x, jest tears down by reading Expo's lazy `structuredClone`/`fetch` globals and the DB suites fail to start. CareVault's live-API eval (`eval/`) is not carried over.
