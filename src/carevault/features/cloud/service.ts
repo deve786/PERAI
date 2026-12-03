@@ -7,8 +7,7 @@ import { fileFromRelative, filesRoot } from '@cv/lib/files';
 import { isOnline } from '@cv/lib/network';
 import { nowIso } from '@cv/lib/ids';
 
-import { SUPABASE_URL } from '../ai/config';
-import { getAccessToken, supabase } from '../ai/session';
+import { getSupabase, isConfigured, supabaseUrl } from '@/sync/client';
 import {
   freshStagingDir,
   restoreFromStaging,
@@ -41,7 +40,20 @@ import {
 } from './state';
 
 const BUCKET = 'cloud-backups';
-export const cloudConfigured = (): boolean => !!SUPABASE_URL;
+/**
+ * Health cloud backup signs in with PERAI's own backup account: one email, one password, one
+ * session. The password is only used here to open the health data key, which is wrapped with it.
+ */
+const supabase = () => (isConfigured() ? getSupabase() : null);
+
+async function getAccessToken(): Promise<string | null> {
+  const sb = supabase();
+  if (!sb) return null;
+  const { data } = await sb.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+export const cloudConfigured = (): boolean => isConfigured();
 
 export type CloudErrorCode =
   | 'not_configured'
@@ -68,11 +80,11 @@ export class CloudError extends Error {
 async function call<T>(body: unknown): Promise<T> {
   const parsed = cloudRequestSchema.parse(body);
   const token = await getAccessToken();
-  if (!SUPABASE_URL) throw new CloudError('not_configured');
+  if (!isConfigured()) throw new CloudError('not_configured');
   if (!token) throw new CloudError('unauthorized');
   let res: Response;
   try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/cloud-backup`, {
+    res = await fetch(`${supabaseUrl()}/functions/v1/cloud-backup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify(parsed),
@@ -164,39 +176,23 @@ function mapAuthError(message: string, status?: number): CloudError {
   return new CloudError('server', status ? `${message} (${status})` : message);
 }
 
-/** Creates the account and a fresh data key; the next backup uploads everything. */
-export async function signUpCloud(email: string, password: string): Promise<void> {
+/**
+ * Opens the health data key with the password, making a new one the first time. The sign-in itself
+ * is PERAI's: this needs that session, and it has to be the same email.
+ */
+async function connectAccount(email: string, password: string): Promise<{ hasBackup: boolean }> {
   const sb = supabase();
   if (!sb) throw new CloudError('not_configured');
   if (!(await isOnline())) throw new CloudError('offline');
   const e = normalizeEmail(email);
+  const { data } = await sb.auth.getSession();
+  if (!data.session) {
+    throw new CloudError('unauthorized', 'Sign in to PERAI backup first (More > Backup).');
+  }
+  if (data.session.user.email && normalizeEmail(data.session.user.email) !== e) {
+    throw new CloudError('bad_credentials');
+  }
   const k = deriveAccountKeys(e, password);
-  const { data, error } = await sb.auth.signUp({ email: e, password: k.authSecret });
-  if (error) throw mapAuthError(error.message, error.status);
-  if (!data.session)
-    throw new CloudError(
-      'server',
-      'The server asked for email confirmation, which is not available.',
-    );
-  const dk = generateDataKey();
-  await uploadSmall('key.enc', wrapDataKey(k.wrapKey, dk));
-  await storeDataKey(toHex(dk));
-  await storeEmail(e);
-  patchState({ uploaded: [], lastBackupAt: null, lastError: null, dirty: true });
-}
-
-/** Signs in on this phone. If the account has a data key in the cloud it is unwrapped; otherwise a new one is made. */
-export async function signInCloud(
-  email: string,
-  password: string,
-): Promise<{ hasBackup: boolean }> {
-  const sb = supabase();
-  if (!sb) throw new CloudError('not_configured');
-  if (!(await isOnline())) throw new CloudError('offline');
-  const e = normalizeEmail(email);
-  const k = deriveAccountKeys(e, password);
-  const { error } = await sb.auth.signInWithPassword({ email: e, password: k.authSecret });
-  if (error) throw mapAuthError(error.message, error.status);
   let dk: Uint8Array;
   let hasBackup = true;
   try {
@@ -215,25 +211,36 @@ export async function signInCloud(
   return { hasBackup };
 }
 
+/** Turns health backup on for this phone (first time: makes the data key). */
+export async function signUpCloud(email: string, password: string): Promise<void> {
+  await connectAccount(email, password);
+}
+
+/** Turns health backup on for this phone; an existing cloud copy's key is opened with the password. */
+export async function signInCloud(
+  email: string,
+  password: string,
+): Promise<{ hasBackup: boolean }> {
+  return connectAccount(email, password);
+}
+
 export async function signOutCloud(): Promise<void> {
   await clearCloudCredentials();
   patchState({ dirty: false, lastError: null, uploaded: [] });
-  await supabase()?.auth.signOut();
 }
 
-/** Changes the password: the data key stays the same, only its wrapper and the login secret change. */
+/** Re-wraps the data key with a new password. The sign-in password is changed in PERAI's backup account. */
 export async function changeCloudPassword(oldPassword: string, newPassword: string): Promise<void> {
-  const sb = supabase();
   const email = await getStoredEmail();
   const dkHex = await getStoredDataKey();
-  if (!sb || !email || !dkHex) throw new CloudError('account_required');
-  const oldKeys = deriveAccountKeys(email, oldPassword);
-  const verify = await sb.auth.signInWithPassword({ email, password: oldKeys.authSecret });
-  if (verify.error) throw new CloudError('bad_credentials');
-  const next = deriveAccountKeys(email, newPassword);
-  const { error } = await sb.auth.updateUser({ password: next.authSecret });
-  if (error) throw mapAuthError(error.message, error.status);
-  await uploadSmall('key.enc', wrapDataKey(next.wrapKey, fromHex(dkHex)));
+  if (!supabase() || !email || !dkHex) throw new CloudError('account_required');
+  try {
+    unwrapDataKey(deriveAccountKeys(email, oldPassword).wrapKey, await downloadObject('key.enc'));
+  } catch (err) {
+    if (err instanceof WrongKeyError) throw new CloudError('bad_credentials');
+    throw err;
+  }
+  await uploadSmall('key.enc', wrapDataKey(deriveAccountKeys(email, newPassword).wrapKey, fromHex(dkHex)));
 }
 
 /** Removes the cloud copy from the server. */
@@ -383,7 +390,8 @@ export async function restoreFromCloud(
   if (!sb) throw new CloudError('not_configured');
   const e = normalizeEmail(email);
   const k = deriveAccountKeys(e, password);
-  const { error } = await sb.auth.signInWithPassword({ email: e, password: k.authSecret });
+  // PERAI's own sign-in, so restoring on a new phone brings the account back too.
+  const { error } = await sb.auth.signInWithPassword({ email: e, password });
   if (error) throw mapAuthError(error.message, error.status);
 
   let manifest: BackupManifest & { files: { path: string; name: string; size: number }[] };

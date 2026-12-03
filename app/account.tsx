@@ -10,6 +10,7 @@ import { useTheme } from '@/expense/theme';
 import { Button, Card, Field, Row, Screen, T, TopBar } from '@/expense/ui';
 import { KeyboardLift } from '@/components/KeyboardLift';
 import { HealthBackupCard } from '@/components/HealthBackupCard';
+import { backUpHealth, connectHealthBackup } from '@/sync/healthBackup';
 
 /** Round tinted icon beside a title and a line or two of explanation. */
 function StatusCard({ icon, tone, title, children }: {
@@ -73,15 +74,41 @@ export default function AccountScreen() {
         }
       }
 
+      const typed = password;
       setPassword('');
       logOk('Signed in for backup', address);
       await sync.syncNow();
+      // The same sign-in turns on health backup, so there is one account to remember.
+      try {
+        const health = await connectHealthBackup(address, typed);
+        if (health.hasBackup) {
+          setNotice('A health backup already exists on this account. Restore it from the Health records card below if this is a new phone.');
+        } else {
+          await backUpHealth();
+        }
+        logOk('Health backup connected');
+      } catch (err) {
+        logFail('Health backup not connected', err instanceof Error ? err.message : String(err));
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       logFail('Could not sign in', reason);
       setProblem(reason);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** One button for everything: notes and money, then health records. */
+  async function backUpEverything() {
+    setProblem(null);
+    await sync.syncNow();
+    try {
+      await backUpHealth();
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logFail('Health backup failed', reason);
+      setProblem(reason);
     }
   }
 
@@ -143,12 +170,14 @@ export default function AccountScreen() {
               </Card>
 
               {sync.error ? <T size={14} style={{ color: c.danger, lineHeight: 20 }}>{sync.error}</T> : null}
+              {problem ? <T size={14} style={{ color: c.danger, lineHeight: 20 }}>{problem}</T> : null}
+              {notice ? <T size={14} sub style={{ lineHeight: 20 }}>{notice}</T> : null}
 
               <View style={{ gap: 10 }}>
                 <Button
                   title={sync.state === 'syncing' ? 'Backing up…' : 'Back up now'}
                   icon="cloud-upload-outline"
-                  onPress={() => void sync.syncNow()}
+                  onPress={() => void backUpEverything()}
                   disabled={busy}
                 />
                 <Button title="Sign out" kind="ghost" onPress={() => void signOut()} disabled={busy} />

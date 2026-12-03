@@ -57,7 +57,7 @@ export function HealthBackupCard() {
     ? cloudAt
       ? `Last backed up ${when(cloudAt)}${dirty ? ' · changes waiting' : ''}`
       : 'Signed in, not backed up yet'
-    : 'Not backed up to your account yet';
+    : 'Not turned on yet';
 
   return (
     <Card style={{ gap: 12, padding: 18 }}>
@@ -77,17 +77,26 @@ export function HealthBackupCard() {
       </View>
 
       <T size={14} sub style={{ lineHeight: 20 }}>
-        Encrypted on this phone before it goes anywhere, so only you can open it.
+        Backed up with everything else when you press Back up now, and encrypted on this phone first, so only you can open it.
       </T>
       <T size={15}>{cloudLine}</T>
       {fileAt ? <T size={13} sub>File copy saved {when(fileAt)}</T> : null}
 
       <View style={{ gap: 10 }}>
-        <Button
-          title={account ? 'Back up health records' : 'Set up health backup'}
-          icon="cloud-upload-outline"
-          onPress={() => router.push('/carevault/cloud-backup' as never)}
-        />
+        {account ? (
+          <Button
+            title="Restore health records"
+            kind="ghost"
+            icon="cloud-download-outline"
+            onPress={() => router.push('/carevault/cloud-restore' as never)}
+          />
+        ) : (
+          <Button
+            title="Turn on health backup"
+            icon="cloud-upload-outline"
+            onPress={() => router.push('/carevault/cloud-backup' as never)}
+          />
+        )}
         <Button
           title="Save a file copy"
           kind="ghost"
