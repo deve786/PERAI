@@ -27,6 +27,7 @@
     "nativewind-env.d.ts"
   ],
   "exclude": [
+    "carevault-backend",
     "node_modules",
     "supabase",
     "dist",

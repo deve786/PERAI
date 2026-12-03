@@ -2,7 +2,7 @@ import '@cv/global.css';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Appearance, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ToastHost } from '@cv/components/ui';
@@ -114,6 +114,8 @@ function useLockOnLeave() {
   useEffect(
     () => () => {
       hasPin().then((pin) => pin && useAppStore.getState().setLocked(true));
+      // CareVault's theme setting is app-wide in React Native; hand it back to PERAI.
+      Appearance.setColorScheme('unspecified');
     },
     [],
   );
