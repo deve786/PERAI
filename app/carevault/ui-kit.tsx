@@ -1,6 +1,7 @@
 import { FileText, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {

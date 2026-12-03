@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { AmountInput, Button, PickerSheet, useThemeColors } from '@cv/components/ui';
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@cv/db/schema';

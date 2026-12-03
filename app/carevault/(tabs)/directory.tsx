@@ -2,7 +2,8 @@ import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { Building2, Plus, Search, Stethoscope } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, Input, SegmentedControl, useThemeColors } from '@cv/components/ui';

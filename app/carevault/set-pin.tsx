@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { useDb } from '@cv/db/DbProvider';
 import { setSetting } from '@cv/features/settings/queries';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Screen } from '@cv/components/ui';
 import { PinPad } from '@cv/features/security/components/PinPad';

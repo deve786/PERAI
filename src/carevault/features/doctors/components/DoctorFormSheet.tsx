@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { AmountInput, Button, Chip, Input, Sheet } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

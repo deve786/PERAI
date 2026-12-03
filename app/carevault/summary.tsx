@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FileText, QrCode } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { desc, eq } from 'drizzle-orm';
 
 import { Button, Chip, Input, Screen } from '@cv/components/ui';

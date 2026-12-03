@@ -1,7 +1,8 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
 import { useRef } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { fileFromRelative } from '@cv/lib/files';
 

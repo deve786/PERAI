@@ -8,7 +8,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Mic, Pause, Play, Square } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Input, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

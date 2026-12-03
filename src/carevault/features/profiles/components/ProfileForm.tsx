@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Chip, DatePicker, Input, Screen } from '@cv/components/ui';
 import { BLOOD_GROUPS, RELATIONS } from '@cv/db/schema';

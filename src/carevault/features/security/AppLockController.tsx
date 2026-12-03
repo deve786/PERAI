@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Text, View, type AppStateStatus } from 'react-native';
+import { AppState, View, type AppStateStatus } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { ShieldCheck } from 'lucide-react-native';
 
 import { strings } from '@cv/lib/strings';

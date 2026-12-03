@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { EmptyState, Screen } from '@cv/components/ui';
 import { useDbQuery } from '@cv/db/useDbQuery';

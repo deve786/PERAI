@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { ChevronRight, Sparkles } from 'lucide-react-native';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { useDbQuery } from '@cv/db/useDbQuery';
 import { strings } from '@cv/lib/strings';

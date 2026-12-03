@@ -1,7 +1,8 @@
 import { useNavigation, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useWatch, type UseFormReturn } from 'react-hook-form';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Chip, DatePicker, Input, Screen, SearchPickerField } from '@cv/components/ui';
 import { VISIT_TYPES } from '@cv/db/schema';

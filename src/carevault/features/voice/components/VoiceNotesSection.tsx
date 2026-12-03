@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Mic } from 'lucide-react-native';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { eq } from 'drizzle-orm';
 
 import { Button, Card, Input } from '@cv/components/ui';

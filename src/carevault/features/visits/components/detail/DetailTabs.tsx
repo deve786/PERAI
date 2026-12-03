@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 export interface TabDef<T extends string> {
   id: T;

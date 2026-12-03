@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
 import { ArrowLeft, ArrowRight, Camera, FileText, ImagePlus, X } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, PickerSheet, useThemeColors } from '@cv/components/ui';
 import { DOCUMENT_TYPES, type DocumentType } from '@cv/db/schema';

@@ -2,7 +2,8 @@ import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Screen } from '@cv/components/ui';
 import { toast } from '@cv/store/toast';

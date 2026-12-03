@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { paiseToInputText, parseRupeesToPaise } from '@cv/lib/money';
 import { strings } from '@cv/lib/strings';

@@ -1,6 +1,7 @@
 import { Delete } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { useThemeColors } from '@cv/components/ui';
 

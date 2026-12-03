@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { format, subDays } from 'date-fns';
 import { useMemo, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { LineChart } from 'react-native-gifted-charts';
 
 import { Button, Card, Chip, PickerSheet, Screen, SegmentedControl } from '@cv/components/ui';

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { ShieldCheck } from 'lucide-react-native';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Screen, useThemeColors } from '@cv/components/ui';
 import { strings } from '@cv/lib/strings';

@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import { Pill, Plus, Trash2 } from 'lucide-react-native';
 import { addDays, format, startOfDay, subDays } from 'date-fns';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, EmptyState, Input, PickerSheet, SegmentedControl } from '@cv/components/ui';

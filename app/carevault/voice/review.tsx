@@ -1,7 +1,8 @@
 import { prescriptionMedicineSchema } from '@shared/schemas';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 

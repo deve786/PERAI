@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { LineChart } from 'react-native-gifted-charts';
 
 import { Card, Screen } from '@cv/components/ui';

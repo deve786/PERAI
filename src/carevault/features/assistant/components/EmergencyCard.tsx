@@ -1,5 +1,6 @@
 import { Phone } from 'lucide-react-native';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { medicines, profiles } from '@cv/db/schema';

@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { Bell, Fingerprint } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card, Screen, useThemeColors } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

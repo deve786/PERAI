@@ -9,7 +9,7 @@ import { MedicineEditor } from '@cv/features/medicines/components/MedicineEditor
 import { checkDraft, emptyDraft, type MedicineDraft } from '@cv/features/medicines/model';
 import { saveMedicineDraft } from '@cv/features/medicines/queries';
 import { toast } from '@cv/store/toast';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { strings } from '@cv/lib/strings';
 
 export default function NewMedicine() {

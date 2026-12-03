@@ -1,7 +1,8 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { GitMerge, Pencil, Phone, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card, PickerSheet, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

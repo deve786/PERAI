@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

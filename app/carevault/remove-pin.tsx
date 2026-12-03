@@ -1,6 +1,6 @@
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

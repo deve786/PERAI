@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { format } from 'date-fns';
 import { useState } from 'react';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { BarChart } from 'react-native-gifted-charts';
 
 import { Card, Chip, Screen } from '@cv/components/ui';

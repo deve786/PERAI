@@ -1,3 +1,4 @@
+import { useTheme } from '@/ThemeContext';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useRouter } from 'expo-router';
@@ -19,7 +20,8 @@ import {
   Wallet,
 } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PickerSheet, SegmentedControl } from '@cv/components/ui';
@@ -32,7 +34,6 @@ import { authenticateBiometric, biometricsAvailable } from '@cv/features/securit
 import { SettingsRow, SettingsSection } from '@cv/features/settings/components/SettingsRow';
 import { getSetting, setSetting } from '@cv/features/settings/queries';
 import {
-  applyTheme,
   isThemePreference,
   THEME_LABEL,
   type ThemePreference,
@@ -69,17 +70,14 @@ export default function SettingsScreen() {
   const blockShots = useAppStore((s) => s.blockScreenshots);
 
   const reminderTime = useDbQuery((d) => getSetting(d, 'follow_up_reminder_time'), []);
-  const theme = useDbQuery((d) => getSetting(d, 'theme'), []);
+  const { mode: themePref, setMode: setThemeMode } = useTheme();
   const pinOn = useDbQuery(async (d) => (await getSetting(d, 'pin_enabled')) !== 'false', []);
 
   const [lockOpen, setLockOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const themePref: ThemePreference = isThemePreference(theme.data ?? '')
-    ? (theme.data as ThemePreference)
-    : 'system';
-
+  
   const toggleBiometrics = async (on: boolean) => {
     if (on) {
       if (!(await biometricsAvailable())) {
@@ -114,11 +112,7 @@ export default function SettingsScreen() {
     toast.success('Reminders updated');
   };
 
-  const pickTheme = async (pref: ThemePreference) => {
-    applyTheme(pref);
-    await setSetting(db, 'theme', pref);
-    theme.refresh();
-  };
+  const pickTheme = (pref: ThemePreference) => setThemeMode(pref);
 
   const checkForUpdates = async () => {
     if (!Updates.isEnabled) {
@@ -261,11 +255,11 @@ export default function SettingsScreen() {
         <View className="gap-2 p-3">
           <View className="flex-row items-center gap-3 px-1">
             <Palette size={22} color="#0F9D8A" />
-            <Text className="text-base text-neutral-900 dark:text-neutral-50">Theme</Text>
+            <Text className="text-base text-neutral-900 dark:text-neutral-50">Theme (same as PERAI)</Text>
           </View>
           <SegmentedControl
             value={themePref}
-            onChange={(v) => void pickTheme(v)}
+            onChange={pickTheme}
             options={(['system', 'light', 'dark'] as const).map((t) => ({
               value: t,
               label: THEME_LABEL[t],

@@ -2,7 +2,8 @@ import { parseResponseSchema, type ParseResponse } from '@shared/schemas';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Chip, DatePicker, Input, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

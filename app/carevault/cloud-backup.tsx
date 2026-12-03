@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { Cloud, CloudUpload, KeyRound, LogOut, Trash2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Switch, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Input, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

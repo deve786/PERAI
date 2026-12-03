@@ -5,7 +5,6 @@ import { getDefaultProfile } from '@cv/features/profiles/queries';
 import { reconcileReminders } from '@cv/features/reminders/sync';
 import { cleanupOrphanFilesDaily } from '@cv/features/documents/cleanup';
 import { getSetting } from '@cv/features/settings/queries';
-import { applyTheme, isThemePreference } from '@cv/features/settings/theme';
 import { useAppStore } from '@cv/store/app';
 
 import { hasPin } from './pin';
@@ -19,18 +18,16 @@ export function AppGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [done, autoLock, bio, screenshots, theme, profile, pin, pinOn] = await Promise.all([
+      const [done, autoLock, bio, screenshots, profile, pin, pinOn] = await Promise.all([
         getSetting(db, 'onboarding_done'),
         getSetting(db, 'auto_lock_seconds'),
         getSetting(db, 'biometrics_enabled'),
         getSetting(db, 'block_screenshots'),
-        getSetting(db, 'theme'),
         getDefaultProfile(db),
         hasPin(),
         getSetting(db, 'pin_enabled'),
       ]);
       if (cancelled) return;
-      applyTheme(isThemePreference(theme) ? theme : 'system');
       const onboardingDone = done === 'true' && !!profile;
       useAppStore.getState().setReady({
         onboardingDone,

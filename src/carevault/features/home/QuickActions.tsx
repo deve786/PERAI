@@ -8,7 +8,8 @@ import {
   Stethoscope,
   type LucideIcon,
 } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 interface Action {
   label: string;

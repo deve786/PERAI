@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Text } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Screen } from '@cv/components/ui';
 import { CloudRestoreForm } from '@cv/features/cloud/components/CloudRestoreForm';

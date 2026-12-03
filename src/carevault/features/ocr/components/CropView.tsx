@@ -4,7 +4,8 @@ import { RotateCw } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ActivityIndicator, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button } from '@cv/components/ui';
 

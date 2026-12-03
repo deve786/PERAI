@@ -2,7 +2,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { CheckSquare, FileHeart, Square } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { Button, Card, Input, Screen } from '@cv/components/ui';

@@ -1,6 +1,7 @@
 import { ChevronDown, Plus, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Input } from './Input';
 import type { PickerOption } from './PickerSheet';

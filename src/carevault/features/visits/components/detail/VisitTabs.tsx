@@ -13,7 +13,8 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react-native';
-import { Linking, Pressable, Text, View, type ViewProps } from 'react-native';
+import { Linking, Pressable, View, type ViewProps } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card, Chip, EmptyState } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

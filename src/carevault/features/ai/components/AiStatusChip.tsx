@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { useDb } from '@cv/db/DbProvider';
 import { useIsOnline } from '@cv/lib/network';

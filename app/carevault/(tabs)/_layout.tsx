@@ -1,24 +1,29 @@
 import { Tabs } from 'expo-router';
 import { Building2, House, Pill, Settings, Sparkles } from 'lucide-react-native';
 
-import { ACCENT, useThemeColors } from '@cv/components/ui';
+import { StyleSheet } from 'react-native';
+
+import { useTheme } from '@/ThemeContext';
+import { FONTS } from '@/theme';
 
 export default function TabsLayout() {
-  const colors = useThemeColors();
+  const { colors: peraiColors } = useTheme();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: ACCENT,
-        tabBarInactiveTintColor: colors.muted,
+        tabBarActiveTintColor: peraiColors.moss,
+        tabBarInactiveTintColor: peraiColors.graphite,
         tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          height: 64,
-          paddingTop: 6,
+          backgroundColor: peraiColors.surface,
+          borderTopColor: peraiColors.rule,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          height: 76,
+          paddingTop: 8,
         },
-        tabBarLabelStyle: { fontSize: 12 },
+        tabBarLabelStyle: { fontFamily: FONTS.sansSemi, fontSize: 11, marginTop: 2 },
+        sceneStyle: { backgroundColor: peraiColors.paper },
       }}
     >
       <Tabs.Screen

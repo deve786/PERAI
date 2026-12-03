@@ -1,7 +1,8 @@
 import { Stack } from 'expo-router';
 import { Download } from 'lucide-react-native';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { BarList, Button, Card, Chip, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

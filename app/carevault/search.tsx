@@ -2,7 +2,8 @@ import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { Clock, Search as SearchIcon, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Chip, EmptyState, Input, useThemeColors } from '@cv/components/ui';
 import type { DocumentType } from '@cv/db/schema';

@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { MessageCircle, Pin, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, EmptyState, PickerSheet, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

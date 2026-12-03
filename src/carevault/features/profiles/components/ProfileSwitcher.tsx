@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { PickerSheet, useThemeColors } from '@cv/components/ui';
 import type { Profile } from '@cv/db/schema';

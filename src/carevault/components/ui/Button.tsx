@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react-native';
-import { ActivityIndicator, Pressable, Text, type PressableProps } from 'react-native';
+import { ActivityIndicator, Pressable, type PressableProps } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { useThemeColors } from './theme';
 

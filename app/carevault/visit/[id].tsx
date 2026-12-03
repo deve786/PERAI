@@ -1,7 +1,8 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { FilePlus, MoreHorizontal, Pencil } from 'lucide-react-native';
 import { useState } from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, PickerSheet, Screen } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, CheckCircle2, Circle } from 'lucide-react-native';
-import { Switch, Text, View } from 'react-native';
+import { Switch, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Screen } from '@cv/components/ui';
 import { useDbQuery } from '@cv/db/useDbQuery';

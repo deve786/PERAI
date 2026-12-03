@@ -1,5 +1,6 @@
 import { Building2, CalendarDays, Stethoscope } from 'lucide-react-native';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Chip } from '@cv/components/ui';
 import type { Doctor, Hospital, Visit } from '@cv/db/schema';

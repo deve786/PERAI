@@ -8,7 +8,9 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react-native';
-import { Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { useThemeColors } from '@cv/components/ui';
+import { Text } from '@cv/components/ui/Text';
 import Markdown from 'react-native-markdown-display';
 import { LineChart } from 'react-native-gifted-charts';
 import { eq } from 'drizzle-orm';
@@ -57,7 +59,7 @@ interface Props {
 export function MessageView({ message: m, tools, onRegenerate }: Props) {
   const router = useRouter();
   const db = useDb();
-  const dark = useColorScheme() === 'dark';
+  const dark = useThemeColors().dark;
   const { width } = useWindowDimensions();
 
   if (m.role === 'user') {

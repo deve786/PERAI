@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { FlaskConical, Plus } from 'lucide-react-native';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card, EmptyState, Screen } from '@cv/components/ui';
 import { useDbQuery } from '@cv/db/useDbQuery';

@@ -1,8 +1,9 @@
 import '@cv/global.css';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { colorScheme } from 'nativewind';
 import { useEffect } from 'react';
-import { Appearance, useColorScheme } from 'react-native';
+import { Appearance } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ToastHost } from '@cv/components/ui';
@@ -17,20 +18,31 @@ import { UpdateBanner } from '@cv/features/updates/UpdateBanner';
 import { AppLockController } from '@cv/features/security/AppLockController';
 import { hasPin } from '@cv/features/security/pin';
 import { useAppStore } from '@cv/store/app';
+import { useTheme } from '@/ThemeContext';
+import { FONTS } from '@/theme';
 
 configureNotificationHandler();
 
 /** Native header for pushed detail screens (tabs/lock/onboarding hide it). */
-const detailHeader = { headerShown: true, headerShadowVisible: false } as const;
 
 function RootStack() {
+  const { colors } = useTheme();
+  // Same header as the rest of PERAI: paper ground, ink title in Plex.
+  const detailHeader = {
+    headerShown: true,
+    headerShadowVisible: false,
+    headerStyle: { backgroundColor: colors.paper },
+    headerTintColor: colors.ink,
+    headerTitleStyle: { fontFamily: FONTS.sansSemi, color: colors.ink },
+  } as const;
+
   const onboardingDone = useAppStore((s) => s.onboardingDone);
   const locked = useAppStore((s) => s.locked);
   const needsPin = useAppStore((s) => s.needsPin);
   const unlocked = onboardingDone && !locked && !needsPin;
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
       <Stack.Protected guard={!onboardingDone}>
         <Stack.Screen name="(onboarding)" />
       </Stack.Protected>
@@ -121,8 +133,17 @@ function useLockOnLeave() {
   );
 }
 
+/** CareVault follows PERAI's light/dark setting rather than keeping its own. */
+function useFollowPeraiTheme() {
+  const { scheme } = useTheme();
+  useEffect(() => {
+    colorScheme.set(scheme);
+  }, [scheme]);
+  return scheme;
+}
+
 export default function CareVaultLayout() {
-  const scheme = useColorScheme();
+  const scheme = useFollowPeraiTheme();
   useLockOnLeave();
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

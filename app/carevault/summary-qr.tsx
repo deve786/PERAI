@@ -1,6 +1,7 @@
 import * as Brightness from 'expo-brightness';
 import { useEffect } from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 import QRCode from 'react-native-qrcode-svg';
 
 import { useDbQuery } from '@cv/db/useDbQuery';

@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react-native';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Chip, Input } from '@cv/components/ui';
 import { MEDICINE_FORMS } from '@cv/db/schema';

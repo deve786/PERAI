@@ -1,5 +1,6 @@
 import { CalendarClock } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Card, useThemeColors } from '@cv/components/ui';
 import { daysLeftLabel, daysUntil, formatDisplayDate } from '@cv/lib/dates';

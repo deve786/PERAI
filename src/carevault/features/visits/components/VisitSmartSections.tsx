@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';

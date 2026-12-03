@@ -1,5 +1,6 @@
 import { Phone } from 'lucide-react-native';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Card, useThemeColors } from '@cv/components/ui';
 import { formatDisplayDate } from '@cv/lib/dates';

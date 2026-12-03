@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@cv/components/ui/Text';
 
 import { Button, Chip, DatePicker, Input, Sheet } from '@cv/components/ui';
 import { useDb } from '@cv/db/DbProvider';
