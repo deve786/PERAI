@@ -213,8 +213,9 @@ interface AlertCandidate {
 
 /**
  * With server alerts on, the server sends the notification for a post, so the
- * phone stays quiet — but only for posts the server has really looked at (its
- * last-seen post number for the channel has reached this one). A post the
+ * phone stays quiet — but only for matches in a post's own text, and only for
+ * posts the server has really looked at (its last-seen post number for the
+ * channel has reached this one). A post the
  * server is behind on, or cannot be asked about, is announced by the phone, so
  * a server that is down never means no alert at all.
  */
@@ -229,7 +230,9 @@ async function withoutServerHandled(hits: AlertCandidate[]): Promise<AlertCandid
     const seen = new Map<string, number>(
       (data as { handle: string; last_message_id: number }[]).map((r) => [r.handle.toLowerCase(), Number(r.last_message_id) || 0])
     );
-    return hits.filter((h) => !((seen.get(h.handle) ?? 0) >= h.messageId));
+    // The server reads a post's own text only (photo text needs an optional key, PDF text it cannot
+    // read), so a word the phone found inside a photo or PDF was never the server's to announce.
+    return hits.filter((h) => h.foundIn !== 'message' || !((seen.get(h.handle) ?? 0) >= h.messageId));
   } catch {
     return hits;
   }

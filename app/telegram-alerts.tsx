@@ -5,6 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getSetting, setSetting } from '@/db/queries';
 import { notificationsAllowed } from '@/reminders';
+import { showDialog } from '@/dialogStore';
+import { checkAndSyncTelegram } from '@/sources/telegramAutoSync';
 import { disableServerPush, enableServerPush, lastPushError, serverPushWanted, type ServerPushState } from '@/sources/serverPush';
 import { dayEnd, dayStart, FOUND_IN_LABEL, groupByPost, parseKeywords, snippetAround, windowStatus, type WindowStatus } from '@/sources/keywordLogic';
 import { addDays, prettyDate, toStr, todayStr, fromStr } from '@/expense/dates';
@@ -215,11 +217,25 @@ export default function TelegramAlertsScreen() {
     if (next) setNotifyBlocked(!(await notificationsAllowed(true)));
   };
 
+  /** Fetch new posts from Telegram right now, check them against the keywords, and say what happened. */
   const checkNow = async () => {
+    if (busy) return;
     setBusy(true);
     try {
+      const before = (await listKeywordHits()).length;
+      const newPosts = await checkAndSyncTelegram(true);
       await scanTelegramKeywords({ notify: false });
+      const after = (await listKeywordHits()).length;
       await load();
+      showDialog({
+        title: 'Checked Telegram',
+        message:
+          `${newPosts} new post${newPosts === 1 ? '' : 's'} saved from your channels.\n` +
+          `${Math.max(0, after - before)} new keyword match${after - before === 1 ? '' : 'es'} found.` +
+          (newPosts === 0 ? '\n\nNothing new since the last check. If a post is missing, tell Claude its channel and time.' : ''),
+      });
+    } catch (err) {
+      showDialog({ title: 'Could not check', message: err instanceof Error ? err.message : String(err) });
     } finally {
       setBusy(false);
     }
