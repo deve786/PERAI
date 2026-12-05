@@ -28,6 +28,8 @@ export function initDatabase(): Promise<SQLite.SQLiteDatabase> {
       });
       if (Platform.OS !== 'web') {
         await db.execAsync('PRAGMA journal_mode = WAL;');
+        // If another connection is writing, wait a few seconds, then fail with an error.
+        await db.execAsync('PRAGMA busy_timeout = 5000;');
       }
       await db.execAsync(CREATE_TABLE_SQL);
       await migrate(db);

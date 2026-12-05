@@ -12,6 +12,8 @@ export async function getSourcesDb(): Promise<SQLite.SQLiteDatabase> {
   db = await SQLite.openDatabaseAsync(DATABASE_NAME);
   if (Platform.OS !== 'web') {
     await db.execAsync('PRAGMA journal_mode = WAL;');
+    // If another connection (the background job) is writing, wait a few seconds, then fail with an error.
+    await db.execAsync('PRAGMA busy_timeout = 5000;');
   }
   return db;
 }

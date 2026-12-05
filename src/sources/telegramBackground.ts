@@ -16,7 +16,7 @@ import { getSetting } from '@/db/queries';
 import { getTelegramAutoSyncInterval } from '@/settings';
 import { initSourcesDb } from './client';
 import { backgroundMinutes } from './syncInterval';
-import { syncAllActiveTelegramChannels } from './telegram';
+import { setLightSync, syncAllActiveTelegramChannels } from './telegram';
 
 export const TELEGRAM_BACKGROUND_TASK = 'perai-telegram-keyword-sync';
 
@@ -50,6 +50,8 @@ async function runOnce(): Promise<void> {
   await initSourcesDb();
   if ((await getTelegramAutoSyncInterval()) <= 0) return;
   const token = (await getSetting('telegram_bot_token')) || '';
+  // Only new posts and keyword checks: the long photo/PDF backfill waits for the app to be open.
+  setLightSync(true);
   await syncAllActiveTelegramChannels(token);
 }
 
