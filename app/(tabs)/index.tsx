@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   KeyboardAvoidingView,
@@ -42,6 +42,7 @@ import { useMemories } from '@/useMemories';
 import { knownPeople } from '@/speechText';
 import { useVoiceInput } from '@/useVoiceInput';
 import { NewGroupField } from '@/components/NewGroupField';
+import { unseenKeywordHits } from '@/sources/telegramKeywords';
 import { SyncButton } from '@/components/SyncButton';
 
 interface Saved {
@@ -89,6 +90,21 @@ export default function CaptureScreen() {
   const [error, setError] = useState<string | null>(null);
   /** The new-group field, opened on request so it is never in the way. */
   const [makingGroup, setMakingGroup] = useState(false);
+  // New Telegram keyword matches not yet looked at, for the badge on the Keywords button.
+  const [newMatches, setNewMatches] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      let live = true;
+      unseenKeywordHits()
+        .then((n) => {
+          if (live) setNewMatches(n);
+        })
+        .catch(() => {});
+      return () => {
+        live = false;
+      };
+    }, [])
+  );
   const [saved, setSaved] = useState<Saved | null>(null);
   // A date and priority set before saving. Left alone, the AI works them out
   // from the note. Kept in a ref too: a spoken note is saved from a callback
@@ -479,15 +495,34 @@ export default function CaptureScreen() {
               }}
             />
           ) : (
-            <Pressable
-              onPress={() => setMakingGroup(true)}
-              hitSlop={10}
-              accessibilityRole="button"
-              style={styles.newGroup}
-            >
-              <Ionicons name="add" size={18} color={colors.moss} />
-              <Text style={styles.link}>New group</Text>
-            </Pressable>
+            <View style={styles.groupRow}>
+              <Pressable
+                onPress={() => setMakingGroup(true)}
+                hitSlop={10}
+                accessibilityRole="button"
+                style={styles.newGroup}
+              >
+                <Ionicons name="add" size={18} color={colors.moss} />
+                <Text style={styles.link}>New group</Text>
+              </Pressable>
+
+              {/* Straight to the Telegram keyword matches, with how many are new. */}
+              <Pressable
+                onPress={() => router.push('/telegram-alerts' as never)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={`Keyword alerts${newMatches > 0 ? `, ${newMatches} new` : ''}`}
+                style={styles.newGroup}
+              >
+                <Ionicons name="notifications-outline" size={17} color={colors.moss} />
+                <Text style={styles.link}>Keywords</Text>
+                {newMatches > 0 ? (
+                  <View style={styles.countDot}>
+                    <Text style={styles.countDotText}>{newMatches > 99 ? '99+' : newMatches}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
           )}
 
           {!configured ? (
@@ -745,7 +780,10 @@ function makeStyles(colors: Colors) {
     pillTextOff: { color: colors.mist },
     pressed: { opacity: 0.7 },
     tiles: { flexDirection: 'row', gap: 8 },
-    newGroup: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 },
+    groupRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+    newGroup: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
+    countDot: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: colors.moss, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+    countDotText: { fontFamily: FONTS.sansSemi, fontSize: 12, color: colors.onAccent },
     link: { fontFamily: FONTS.sansSemi, fontSize: 14, color: colors.moss },
     quiet: { fontFamily: FONTS.sansSemi, fontSize: 14, color: colors.graphite },
     danger: { fontFamily: FONTS.sansSemi, fontSize: 14, color: colors.alert },

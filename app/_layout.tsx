@@ -55,6 +55,23 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
+/** Rejects if the work takes longer than `ms`, so a stuck database cannot leave a blank screen. */
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export default function RootLayout() {
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
@@ -121,8 +138,14 @@ export default function RootLayout() {
     const tryInit = async () => {
       try {
         // Open sequentially on web to avoid concurrent OPFS access handle races
-        await initDatabase();
-        await initSourcesDb();
+        // The main database must open, but never forever: after 15 seconds the error screen
+        // (with Retry) replaces the blank one.
+        await withTimeout(initDatabase(), 15000, 'The main database is busy');
+        // The Telegram/documents database is secondary. If it is held up (for example by a
+        // background sync), the app still opens; it is set up properly the next time.
+        await withTimeout(initSourcesDb(), 6000, 'The sources database is busy').catch((err) =>
+          console.warn('Sources database not ready at start:', err)
+        );
         setDbReady(true);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

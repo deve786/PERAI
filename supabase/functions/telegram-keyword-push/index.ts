@@ -171,9 +171,74 @@ async function readPhotoText(url: string): Promise<string> {
   }
 }
 
-export async function run(): Promise<{ channels: number; pushes: number }> {
+/**
+ * Send to Expo and read its answer: a push can be refused (a wrong Firebase key, a phone that
+ * uninstalled the app), and that must show up instead of vanishing.
+ */
+export async function deliver(messages: Row[]): Promise<{ sent: number; errors: string[] }> {
+  let sent = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < messages.length; i += 100) {
+    const batch = messages.slice(i, i + 100);
+    try {
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(batch),
+      });
+      const json = await res.json().catch(() => null);
+      const tickets: Row[] = Array.isArray(json?.data) ? json.data : [];
+      if (!res.ok || tickets.length === 0) {
+        errors.push(`Expo ${res.status}: ${JSON.stringify(json)?.slice(0, 200)}`);
+        continue;
+      }
+      for (let j = 0; j < tickets.length; j++) {
+        if (tickets[j].status === 'ok') {
+          sent += 1;
+          continue;
+        }
+        errors.push(`${tickets[j].details?.error ?? 'error'}: ${String(tickets[j].message ?? '').slice(0, 160)}`);
+        // A phone that is no longer registered is dropped, so it is not tried every minute.
+        if (tickets[j].details?.error === 'DeviceNotRegistered') {
+          await rest(`push_tokens?token=eq.${encodeURIComponent(String(batch[j].to))}`, { method: 'DELETE' }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      errors.push(`send failed: ${String(err).slice(0, 160)}`);
+    }
+  }
+  return { sent, errors };
+}
+
+/** A test notification to every registered phone, so delivery can be checked without waiting for a post. */
+export async function sendTest(): Promise<{ test: true; tokens: number; sent: number; errors: string[] }> {
+  const tokens: Row[] = await rest('push_tokens?select=token');
+  const messages = tokens.map((t) => ({
+    to: t.token,
+    title: 'Test from your server',
+    body: 'If you can read this, instant Telegram alerts can reach this phone.',
+    data: { kind: 'telegram-keyword-test' },
+    channelId: 'telegram-keywords',
+    sound: 'default',
+    priority: 'high',
+  }));
+  const { sent, errors } = await deliver(messages);
+  return { test: true, tokens: tokens.length, sent, errors: errors.slice(0, 3) };
+}
+
+export interface RunResult {
+  channels: number;
+  /** Posts that matched a keyword. */
+  pushes: number;
+  /** Notifications Expo accepted for delivery. */
+  sent: number;
+  /** Why Expo refused any (first few), e.g. a phone no longer registered. */
+  errors: string[];
+}
+
+export async function run(): Promise<RunResult> {
   const watches: Row[] = await rest('telegram_watch_channels?select=user_id,handle,last_message_id');
-  if (!watches.length) return { channels: 0, pushes: 0 };
+  if (!watches.length) return { channels: 0, pushes: 0, sent: 0, errors: [] };
 
   const handles = [...new Set(watches.map((w) => w.handle as string))];
   const pages = new Map<string, Post[]>();
@@ -234,14 +299,9 @@ export async function run(): Promise<{ channels: number; pushes: number }> {
     }
   }
 
-  for (let i = 0; i < messages.length; i += 100) {
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(messages.slice(i, i + 100)),
-    });
-  }
-  return { channels: handles.length, pushes };
+  const { sent, errors } = await deliver(messages);
+  if (pushes > 0 || errors.length > 0) console.log(JSON.stringify({ pushes, sent, errors: errors.slice(0, 3) }));
+  return { channels: handles.length, pushes, sent, errors: errors.slice(0, 3) };
 }
 
 if (typeof Deno !== 'undefined' && Deno.serve) {
@@ -251,7 +311,10 @@ if (typeof Deno !== 'undefined' && Deno.serve) {
       return new Response('Not allowed', { status: 401 });
     }
     try {
-      return new Response(JSON.stringify(await run()), { headers: { 'Content-Type': 'application/json' } });
+      // {"test": true} in the request body sends a test notification instead of checking channels.
+      const body = await req.json().catch(() => ({}));
+      const result = body?.test === true ? await sendTest() : await run();
+      return new Response(JSON.stringify(result), { headers: { 'Content-Type': 'application/json' } });
     } catch (err) {
       console.error(err);
       return new Response(String(err), { status: 500 });

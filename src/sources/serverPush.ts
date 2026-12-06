@@ -82,7 +82,8 @@ export async function syncWatchToServer(): Promise<void> {
 
   // Keywords with their dates.
   const { listKeywords } = await import('./telegramKeywords');
-  const keywords = await listKeywords();
+  // Only keywords that are switched on are watched by the server.
+  const keywords = (await listKeywords()).filter((k) => k.enabled === 1);
   if (keywords.length > 0) {
     await supabase.from('telegram_watch_keywords').upsert(
       keywords.map((k) => ({ user_id: userId, keyword: k.keyword, starts_at: k.starts_at, ends_at: k.ends_at, created_at: k.created_at })),

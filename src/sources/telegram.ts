@@ -1256,6 +1256,16 @@ export async function listTelegramChannels(): Promise<TelegramChannel[]> {
   }));
 }
 
+let lightSync = false;
+
+/**
+ * Light mode: fetch new posts and check keywords, but skip the long photo and PDF backfill.
+ * The background job uses it, so it never holds the databases for minutes while the app opens.
+ */
+export function setLightSync(on: boolean): void {
+  lightSync = on;
+}
+
 export async function syncTelegramChannel(botToken: string, channelId: string): Promise<number> {
   const count = await syncTelegramChannelOnly(botToken, channelId);
   await scanForKeywords();
@@ -1296,6 +1306,7 @@ async function syncTelegramChannelOnly(
     // Look for keywords in the new posts NOW. The photo and PDF backfill below can take minutes,
     // and an alert must not wait behind it.
     await scanForKeywords();
+    if (lightSync) return res.messagesCount;
     // Also backfill any remaining unextracted photos in this channel
     try {
       await ocrUnextractedPhotosForChannel(channel.channel_username, channelId);
