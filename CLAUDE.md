@@ -208,3 +208,11 @@ A new native dependency would need a full APK build, not an OTA.
    the multi-source path cannot be imported under plain Node, so it is checked
    by hand against the live API.
 2. **Error Handling** - thin in places outside the Ask flow.
+
+## Two lines — read before publishing an update
+
+- `carevault-merge` is the app installed on the phone: PERAI + CareVault on Expo SDK 58. Its updates go to
+  runtime `f2fe69f1…`, which is what the installed APK carries. Work and publish from this branch.
+- `master` is the older SDK 57 line without CareVault. Its runtime is now `perai-sdk57-master-line`, so an
+  update published from it cannot reach the installed SDK 58 app (it used to share a runtime, which sent
+  SDK 57 code to an SDK 58 app and likely caused a blank screen on launch).
