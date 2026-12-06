@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -16,6 +16,7 @@ import {
   listKeywords,
   markKeywordHitsSeen,
   removeKeyword,
+  setKeywordEnabled,
   scanTelegramKeywords,
   updateKeywordWindow,
   type Keyword,
@@ -182,6 +183,19 @@ export default function TelegramAlertsScreen() {
     }
   };
 
+  /** Switch a keyword off or on, keeping it. The row changes at once; the work follows. */
+  const toggleKeyword = async (k: Keyword) => {
+    const next = k.enabled !== 1;
+    setKeywords((prev) => prev.map((x) => (x.id === k.id ? { ...x, enabled: next ? 1 : 0 } : x)));
+    try {
+      await setKeywordEnabled(k.keyword, next);
+      await load();
+    } catch (err) {
+      console.warn('Could not switch the keyword:', err);
+      await load();
+    }
+  };
+
   const toggleServer = async () => {
     if (serverBusy) return;
     setServerBusy(true);
@@ -272,25 +286,36 @@ export default function TelegramAlertsScreen() {
         {keywords.length > 0 ? (
           <View style={{ gap: 8 }}>
             {keywords.map((k) => {
+              const on = k.enabled === 1;
               const status = windowStatus({ startsAt: k.starts_at, endsAt: k.ends_at }, new Date());
-              const tone = status === 'active' ? c.accent : c.sub;
+              const tone = on && status === 'active' ? c.accent : c.sub;
               return (
-                <Pressable
+                <View
                   key={k.id}
-                  onPress={() => openEdit(k)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${k.keyword}, ${windowLabel(k)}, ${STATUS_LABEL[status]}. Change dates or remove.`}
-                  style={({ pressed }) => [styles.kwRow, { borderColor: c.line, backgroundColor: c.bg, opacity: pressed ? 0.6 : status === 'ended' ? 0.7 : 1 }]}
+                  style={[styles.kwRow, { borderColor: c.line, backgroundColor: c.bg, opacity: !on ? 0.65 : status === 'ended' ? 0.7 : 1 }]}
                 >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <T size={15} weight="700">{k.keyword}</T>
-                    <T size={13} sub>{windowLabel(k)}{countFor(k.keyword) > 0 ? ` · ${countFor(k.keyword)} found` : ''}</T>
-                  </View>
-                  <View style={[styles.status, { borderColor: tone }]}>
-                    <T size={12} weight="600" style={{ color: tone }}>{STATUS_LABEL[status]}</T>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={c.faint} />
-                </Pressable>
+                  <Pressable
+                    onPress={() => openEdit(k)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${k.keyword}, ${windowLabel(k)}, ${on ? STATUS_LABEL[status] : 'Switched off'}. Change dates or remove.`}
+                    style={({ pressed }) => [{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, opacity: pressed ? 0.6 : 1 }]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <T size={15} weight="700">{k.keyword}</T>
+                      <T size={13} sub>{windowLabel(k)}{countFor(k.keyword) > 0 ? ` · ${countFor(k.keyword)} found` : ''}</T>
+                    </View>
+                    <View style={[styles.status, { borderColor: tone }]}>
+                      <T size={12} weight="600" style={{ color: tone }}>{on ? STATUS_LABEL[status] : 'Off'}</T>
+                    </View>
+                  </Pressable>
+                  <Switch
+                    value={on}
+                    onValueChange={() => void toggleKeyword(k)}
+                    accessibilityLabel={`${on ? 'Switch off' : 'Switch on'} ${k.keyword}`}
+                    trackColor={{ false: c.border, true: c.accent }}
+                    thumbColor="#ffffff"
+                  />
+                </View>
               );
             })}
           </View>
