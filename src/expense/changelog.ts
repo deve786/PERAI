@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.54.0',
+    build: 209,
+    type: 'ota',
+    date: '2026-12-06',
+    time: '02:17 PM',
+    highlights: [
+      'Keywords button and on/off switch on the CareVault build; startup safety; Telegram alerts fixes',
+    ],
+  },
+  {
     version: '1.53.0',
     build: 208,
     type: 'ota',
