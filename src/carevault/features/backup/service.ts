@@ -266,7 +266,14 @@ export async function restoreFromStaging(
 
 export const freshStagingDir = (name: string): Directory => freshDir(name);
 
-/** Swap database + files with rollback. The caller must re-open the database afterwards. */
+/**
+ * Swap database + files with rollback. The caller must re-open the database afterwards.
+ *
+ * expo-file-system's move() changes the object it is called on to point at the new location, so
+ * a File or Directory is never used again after it has been moved: every step builds its own
+ * from the path. (Reusing the moved objects made the restore copy the backup into the temporary
+ * "aside" folder, which was then deleted, and left an empty database behind.)
+ */
 async function swapInData(
   staging: Directory,
   stagedDb: File,
@@ -275,47 +282,51 @@ async function swapInData(
   await closeDb();
 
   const dbUri = `${databaseDirectoryUri()}/${DB_NAME}`;
-  const liveDb = new File(dbUri);
-  const live = [liveDb, new File(`${dbUri}-wal`), new File(`${dbUri}-shm`)];
+  const liveDbUris = [dbUri, `${dbUri}-wal`, `${dbUri}-shm`];
+  const nameOf = (uri: string): string => uri.slice(uri.lastIndexOf('/') + 1);
+  const liveFilesUri = filesRoot().uri;
   const aside = freshDir('mhl-aside');
   const savedKey = await getOrCreateDbKey();
 
-  const liveFiles = new Directory(filesRoot().uri);
-  const asideFiles = new Directory(aside, FILES_DIR_NAME);
-
   try {
     // 1. set the current data aside
-    for (const f of live) if (f.exists) await f.move(new File(aside, f.name));
-    if (liveFiles.exists) await liveFiles.move(asideFiles);
+    for (const uri of liveDbUris) {
+      const file = new File(uri);
+      if (file.exists) await file.move(new File(aside, nameOf(uri)));
+    }
+    const liveFiles = new Directory(liveFilesUri);
+    if (liveFiles.exists) await liveFiles.move(new Directory(aside, FILES_DIR_NAME));
 
     // 2. move the restored data in. A screen still open on this one can re-open the database
     // the moment it is closed, leaving an empty file where the copy is going, so each attempt
     // closes it again and clears whatever is in the way.
     for (let attempt = 1; ; attempt++) {
       await closeDb();
-      for (const f of live) removeIfExists(f);
+      for (const uri of liveDbUris) removeIfExists(new File(uri));
       try {
-        await stagedDb.copy(liveDb);
+        await stagedDb.copy(new File(dbUri));
         break;
       } catch (e) {
         if (attempt >= 4) throw e;
         await nextTick();
       }
     }
+    removeIfExists(new Directory(liveFilesUri));
     const restoredFiles = new Directory(staging, FILES_DIR_NAME);
-    removeIfExists(new Directory(liveFiles.uri));
-    if (restoredFiles.exists) await restoredFiles.move(new Directory(liveFiles.uri));
-    else new Directory(liveFiles.uri).create({ intermediates: true });
+    if (restoredFiles.exists) await restoredFiles.move(new Directory(liveFilesUri));
+    else new Directory(liveFilesUri).create({ intermediates: true });
     await setDbKey(manifest.dbKey);
   } catch (e) {
     // roll back to what we had
-    for (const f of live) removeIfExists(f);
-    removeIfExists(new Directory(liveFiles.uri));
-    for (const f of live) {
-      const saved = new File(aside, f.name);
-      if (saved.exists) await saved.move(f);
+    await closeDb();
+    for (const uri of liveDbUris) removeIfExists(new File(uri));
+    removeIfExists(new Directory(liveFilesUri));
+    for (const uri of liveDbUris) {
+      const saved = new File(aside, nameOf(uri));
+      if (saved.exists) await saved.move(new File(uri));
     }
-    if (asideFiles.exists) await asideFiles.move(new Directory(liveFiles.uri));
+    const asideFiles = new Directory(aside, FILES_DIR_NAME);
+    if (asideFiles.exists) await asideFiles.move(new Directory(liveFilesUri));
     await setDbKey(savedKey);
     throw e;
   } finally {
