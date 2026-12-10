@@ -157,6 +157,41 @@ export async function createBackup(
 
 export class RestoreError extends Error {}
 
+/** Names under a folder, a few levels deep, folders marked with a trailing slash. */
+function listTree(dir: Directory, depth = 2, prefix = ''): string[] {
+  const out: string[] = [];
+  try {
+    for (const e of dir.list()) {
+      const isDir = e instanceof Directory;
+      out.push(`${prefix}${e.name}${isDir ? '/' : ''}`);
+      if (isDir && depth > 0) out.push(...listTree(e, depth - 1, `${prefix}${e.name}/`));
+    }
+  } catch {
+    // an unreadable folder is just reported as empty
+  }
+  return out;
+}
+
+/** The first file with this name at or below a folder, searched a few levels deep. */
+function findFile(dir: Directory, name: string, depth = 3): File | null {
+  try {
+    for (const e of dir.list()) {
+      if (e instanceof File && e.name === name) return e;
+    }
+    if (depth > 0) {
+      for (const e of dir.list()) {
+        if (e instanceof Directory) {
+          const hit = findFile(e, name, depth - 1);
+          if (hit) return hit;
+        }
+      }
+    }
+  } catch {
+    // nothing readable here
+  }
+  return null;
+}
+
 /**
  * Replaces ALL local data with the contents of a backup. The current database and files are set
  * aside first and put back if anything fails part-way.
@@ -186,10 +221,20 @@ export async function restoreBackup(
     staging = freshDir('mhl-restore');
     await unzip(plain(zipFile.uri), plain(staging.uri));
 
-    const manifestFile = new File(staging, MANIFEST_NAME);
-    const stagedDb = new File(new Directory(staging, 'db'), DB_NAME);
-    if (!manifestFile.exists || !stagedDb.exists) {
-      throw new RestoreError('This backup does not contain the expected data.');
+    // The archive normally unpacks flat, but one that unpacked inside a folder is still fine.
+    const manifestFile = findFile(staging, MANIFEST_NAME);
+    const root = manifestFile ? manifestFile.parentDirectory : staging;
+    const stagedDb = findFile(new Directory(root, 'db'), DB_NAME) ?? findFile(root, DB_NAME);
+    if (!manifestFile || !stagedDb) {
+      const found = listTree(staging).slice(0, 14).join(', ') || 'nothing';
+      throw new RestoreError(
+        `This backup does not contain the expected data. Missing ${[
+          manifestFile ? null : MANIFEST_NAME,
+          stagedDb ? null : DB_NAME,
+        ]
+          .filter(Boolean)
+          .join(' and ')}. Unpacked: ${found} (archive ${zipFile.size} bytes).`,
+      );
     }
     const manifest = JSON.parse(await manifestFile.text()) as BackupManifest;
     if (
@@ -201,7 +246,7 @@ export async function restoreBackup(
     }
 
     onStep('replace');
-    await swapInData(staging, stagedDb, manifest);
+    await swapInData(root, stagedDb, manifest);
     return manifest;
   } finally {
     removeIfExists(zipFile);
