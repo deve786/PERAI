@@ -219,3 +219,12 @@ CareVault, the health-records locker, is a module inside this app. Don't mix it 
 - Backend: its own Supabase project. Set `EXPO_PUBLIC_CAREVAULT_SUPABASE_URL` and `EXPO_PUBLIC_CAREVAULT_SUPABASE_ANON_KEY` (not the PERAI ones). Edge functions and migrations are kept in `carevault-backend/`.
 - Native: `expo-sqlite` is built with SQLCipher + FTS for the whole app. This needs a full APK build, not OTA. The "no new native dependency" rule above no longer holds for this release.
 - Tests: `npm test` is PERAI's own; `npm run test:carevault` is CareVault's jest suite. `jest-environment-node` is pinned to 29.7.0: with 30.x, jest tears down by reading Expo's lazy `structuredClone`/`fetch` globals and the DB suites fail to start. CareVault's live-API eval (`eval/`) is not carried over.
+
+### CareVault: things that already bit us — do not undo
+
+- **Android zip adds a folder's *contents*, not the folder.** A backup made from `[manifest, db/, files/]` holds `myhealth.db` and `documents/…` at the archive's top level. Restore (`restoreBackup` in `src/carevault/features/backup/service.ts`) finds the manifest and database anywhere and gathers loose entries into `files/`. Don't go back to looking only for `db/` and `files/`.
+- **`File.move()` / `Directory.move()` change the object's `uri`.** Never reuse an object after moving it; build a new one from the path (see `swapInData`). Moving a folder onto an existing folder puts it *inside* it.
+- **After a restore the orphan-file cleanup is paused** (`pauseOrphanCleanup`) so files are not deleted before the database that refers to them is open.
+- **One backup account.** Health cloud backup uses PERAI's own Supabase session (`src/sync/healthBackup.ts`); the password only opens the health data key. The `cloud-backup` edge function and `cloud-backups` bucket live in PERAI's Supabase project (`supabase/functions/cloud-backup`, `supabase/cloud_backup.sql`). AI features (smart reading, assistant, voice) stay off until `EXPO_PUBLIC_CAREVAULT_SUPABASE_*` point at a project that has those functions.
+- **Ask reads health records** (`src/sources/health.ts`, ranking in `healthLogic.ts`, cited as `H0…`), controlled by the `ask_include_health` setting. The prompt tells the model never to diagnose or advise on medicines.
+- OTA updates published to the `preview` channel share one `runtimeVersion` with the SDK 57 builds; bump it with the next native build.
