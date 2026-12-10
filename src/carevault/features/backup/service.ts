@@ -288,9 +288,22 @@ async function swapInData(
     for (const f of live) if (f.exists) await f.move(new File(aside, f.name));
     if (liveFiles.exists) await liveFiles.move(asideFiles);
 
-    // 2. move the restored data in
-    await stagedDb.copy(liveDb);
+    // 2. move the restored data in. A screen still open on this one can re-open the database
+    // the moment it is closed, leaving an empty file where the copy is going, so each attempt
+    // closes it again and clears whatever is in the way.
+    for (let attempt = 1; ; attempt++) {
+      await closeDb();
+      for (const f of live) removeIfExists(f);
+      try {
+        await stagedDb.copy(liveDb);
+        break;
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await nextTick();
+      }
+    }
     const restoredFiles = new Directory(staging, FILES_DIR_NAME);
+    removeIfExists(new Directory(liveFiles.uri));
     if (restoredFiles.exists) await restoredFiles.move(new Directory(liveFiles.uri));
     else new Directory(liveFiles.uri).create({ intermediates: true });
     await setDbKey(manifest.dbKey);
