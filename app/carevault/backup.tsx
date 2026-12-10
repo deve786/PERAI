@@ -4,10 +4,12 @@ import { Stack, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { DatabaseBackup, FileUp, Upload } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
+import { sql } from 'drizzle-orm';
 import { Text } from '@cv/components/ui/Text';
 
 import { Button, Card, Input, Screen } from '@cv/components/ui';
+import { getDb } from '@cv/db/client';
 import { useDb, useDbReload } from '@cv/db/DbProvider';
 import { useDbQuery } from '@cv/db/useDbQuery';
 import { BackupCryptoError } from '@cv/features/backup/crypto';
@@ -107,11 +109,24 @@ export default function BackupScreen() {
     );
     if (!ok) return;
     try {
-      await restoreBackup(picked.file, restorePw, setStep);
+      const manifest = await restoreBackup(picked.file, restorePw, setStep);
       await reload();
       useAppStore.getState().bumpDataVersion();
       setStep(null);
-      toast.success('Backup restored');
+      // Say what came back, so "restored" can be checked against what the backup held. The
+      // screen is rebuilt by the reload, so this is an alert rather than text on the screen.
+      let have = -1;
+      try {
+        const fresh = await getDb();
+        have = (await fresh.get<{ v: number }>(sql`SELECT count(*) AS v FROM visits WHERE deleted_at IS NULL`))?.v ?? 0;
+      } catch {
+        // the alert below still says what the backup held
+      }
+      const held = `The backup held ${manifest.counts.visits} visits and ${manifest.counts.documents} documents.`;
+      Alert.alert(
+        have > 0 || manifest.counts.visits === 0 ? 'Backup restored' : 'Restored, but no visits found',
+        have >= 0 ? `${held} This phone now has ${have} visits.` : held,
+      );
       router.replace('/carevault');
     } catch (e) {
       setStep(null);
