@@ -1,42 +1,16 @@
-import { useTheme } from '@/ThemeContext';
-import Constants from 'expo-constants';
-import * as Updates from 'expo-updates';
 import { useRouter } from 'expo-router';
-import {
-  BatteryCharging,
-  Bell,
-  Cloud,
-  FlaskConical,
-  DatabaseBackup,
-  Download,
-  Fingerprint,
-  KeyRound,
-  Palette,
-  Plus,
-  Sparkles,
-  ShieldOff,
-  Timer,
-  Users,
-  Wallet,
-} from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
-import { Text } from '@cv/components/ui/Text';
 
-import { PickerSheet, SegmentedControl } from '@cv/components/ui';
+import { BottomSheet, SheetAction } from '@/components/BottomSheet';
+import { useTheme } from '@/expense/theme';
+import { ListCard, ListRow, T } from '@/expense/ui';
 import { useDb } from '@cv/db/DbProvider';
 import { useDbQuery } from '@cv/db/useDbQuery';
-import { ProfileAvatar } from '@cv/features/profiles/components/ProfileSwitcher';
 import { useProfiles } from '@cv/features/profiles/hooks';
 import { rescheduleAllReminders } from '@cv/features/reminders/sync';
 import { authenticateBiometric, biometricsAvailable } from '@cv/features/security/biometrics';
-import { SettingsRow, SettingsSection } from '@cv/features/settings/components/SettingsRow';
 import { getSetting, setSetting } from '@cv/features/settings/queries';
-import {
-  isThemePreference,
-  THEME_LABEL,
-  type ThemePreference,
-} from '@cv/features/settings/theme';
 import { confirmAsync } from '@cv/lib/confirm';
 import { strings } from '@cv/lib/strings';
 import { useAppStore } from '@cv/store/app';
@@ -58,24 +32,45 @@ function formatClock(hhmm: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
-export default function SettingsScreen() {
+const RELATION_LABEL: Record<string, string> = {
+  self: 'You',
+  spouse: 'Spouse',
+  father: 'Father',
+  mother: 'Mother',
+  son: 'Son',
+  daughter: 'Daughter',
+  other: 'Family',
+};
+
+/** Grey sentence-case heading above a card — the same as PERAI's own Settings. */
+function GroupLabel({ children }: { children: string }) {
+  return (
+    <T size={14} weight="600" sub style={{ marginTop: 20, marginBottom: 6 }}>
+      {children}
+    </T>
+  );
+}
+
+/**
+ * Health settings: only what belongs to health records. Appearance, Ask, updates and backup live in
+ * PERAI's one Settings and one Backup & restore screen, so nothing here has a twin elsewhere.
+ */
+export default function HealthSettingsScreen() {
   const router = useRouter();
   const db = useDb();
   const profiles = useProfiles();
+  const { c } = useTheme();
 
   const autoLock = useAppStore((s) => s.autoLockSeconds);
   const biometrics = useAppStore((s) => s.biometricsEnabled);
   const blockShots = useAppStore((s) => s.blockScreenshots);
 
   const reminderTime = useDbQuery((d) => getSetting(d, 'follow_up_reminder_time'), []);
-  const { mode: themePref, setMode: setThemeMode } = useTheme();
   const pinOn = useDbQuery(async (d) => (await getSetting(d, 'pin_enabled')) !== 'false', []);
 
   const [lockOpen, setLockOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
 
-  
   const toggleBiometrics = async (on: boolean) => {
     if (on) {
       if (!(await biometricsAvailable())) {
@@ -110,256 +105,178 @@ export default function SettingsScreen() {
     toast.success('Reminders updated');
   };
 
-  const askHealth = useDbQuery((d) => getSetting(d, 'ask_include_health'), []);
-  const setAskHealth = async (on: boolean) => {
-    await setSetting(db, 'ask_include_health', on ? 'true' : 'false');
-    askHealth.refresh();
+  const removePin = async () => {
+    if (
+      await confirmAsync(
+        'Remove the PIN lock?',
+        'Anyone who opens this phone will be able to open your health records. They stay encrypted on the phone.',
+        'Continue',
+        true,
+      )
+    )
+      router.push('/carevault/remove-pin');
   };
 
-  const pickTheme = (pref: ThemePreference) => setThemeMode(pref);
-
-  const checkForUpdates = async () => {
-    if (!Updates.isEnabled) {
-      toast.info('Updates are only available in installed builds.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const check = await Updates.checkForUpdateAsync();
-      if (!check.isAvailable) {
-        toast.success('You have the latest version.');
-        return;
-      }
-      await Updates.fetchUpdateAsync();
-      if (
-        await confirmAsync('Update ready', 'Restart the app to use the new version?', 'Restart')
-      ) {
-        await Updates.reloadAsync();
-      }
-    } catch {
-      toast.error('Could not check for updates. Are you online?');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const pinEnabled = pinOn.data !== false;
+  const switchTrack = { true: c.accent };
 
   return (
     <ScrollView
-      className="flex-1 bg-neutral-50 dark:bg-neutral-950"
-      contentContainerClassName="gap-5 px-4 pb-28"
-      contentContainerStyle={{ paddingTop: 16 }}
+      style={{ flex: 1, backgroundColor: c.bg }}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 48 }}
     >
-      <Text
-        accessibilityRole="header"
-        className="text-2xl font-bold text-neutral-900 dark:text-neutral-50"
-      >
-        Settings
-      </Text>
-
-      <SettingsSection title="Profiles">
+      <GroupLabel>Family</GroupLabel>
+      <ListCard>
         {profiles.map((p) => (
-          <SettingsRow
+          <ListRow
             key={p.id}
+            icon="person-circle-outline"
             label={p.name}
-            detail={p.relation === 'self' ? 'You' : p.relation}
+            sub={RELATION_LABEL[p.relation] ?? p.relation}
             onPress={() => router.push(`/carevault/profile/${p.id}`)}
-            leading={<ProfileAvatar profile={p} size={32} />}
           />
         ))}
-        <SettingsRow
-          icon={Plus}
+        <ListRow
+          icon="person-add-outline"
+          iconColor={c.accent}
           label="Add family member"
           onPress={() => router.push('/carevault/profile/new')}
+          last
         />
-      </SettingsSection>
+      </ListCard>
 
-      <SettingsSection title="Security">
-        {pinOn.data !== false ? (
+      <GroupLabel>Lock & privacy</GroupLabel>
+      <ListCard>
+        {pinEnabled ? (
           <>
-            <SettingsRow
-              icon={KeyRound}
-              label="Change PIN"
-              onPress={() => router.push('/carevault/change-pin')}
-            />
-            <SettingsRow
-              icon={Fingerprint}
+            <ListRow icon="keypad-outline" label="Change PIN" onPress={() => router.push('/carevault/change-pin')} />
+            <ListRow
+              icon="finger-print-outline"
               label="Fingerprint / face unlock"
               right={
                 <Switch
                   accessibilityLabel="Fingerprint or face unlock"
                   value={biometrics}
                   onValueChange={(v) => void toggleBiometrics(v)}
-                  trackColor={{ true: '#3E7A5A' }}
+                  trackColor={switchTrack}
                 />
               }
             />
-            <SettingsRow
-              icon={Timer}
-              label="Auto-lock"
-              value={
-                AUTO_LOCK_OPTIONS.find((o) => o.id === String(autoLock))?.label ?? `${autoLock}s`
-              }
+            <ListRow
+              icon="timer-outline"
+              label="Lock after"
+              value={AUTO_LOCK_OPTIONS.find((o) => o.id === String(autoLock))?.label ?? `${autoLock}s`}
               onPress={() => setLockOpen(true)}
-            />
-            <SettingsRow
-              icon={ShieldOff}
-              label="Remove PIN lock"
-              detail="Open the app without a PIN"
-              destructive
-              onPress={async () => {
-                if (
-                  await confirmAsync(
-                    'Remove the PIN lock?',
-                    'Anyone who opens this phone will be able to open CareVault. Your records stay encrypted on the phone.',
-                    'Continue',
-                    true,
-                  )
-                )
-                  router.push('/carevault/remove-pin');
-              }}
             />
           </>
         ) : (
-          <SettingsRow
-            icon={KeyRound}
+          <ListRow
+            icon="lock-closed-outline"
+            iconColor={c.accent}
             label="Turn PIN lock on"
-            detail="Protect CareVault with a PIN again"
+            sub="Ask for a PIN before showing health records"
             onPress={async () => {
               await setSetting(db, 'pin_enabled', 'true');
               useAppStore.getState().setNeedsPin(true);
             }}
           />
         )}
-        <SettingsRow
-          icon={ShieldOff}
+        <ListRow
+          icon="eye-off-outline"
           label="Block screenshots"
-          detail="Hides documents from screenshots and screen recording"
+          sub="Hides papers from screenshots and screen recording"
           right={
             <Switch
               accessibilityLabel="Block screenshots"
               value={blockShots}
               onValueChange={(v) => void setScreenshotBlock(v)}
-              trackColor={{ true: '#3E7A5A' }}
+              trackColor={switchTrack}
             />
           }
+          last={!pinEnabled}
         />
-      </SettingsSection>
+        {pinEnabled ? (
+          <ListRow
+            icon="lock-open-outline"
+            iconColor={c.danger}
+            label="Remove PIN lock"
+            onPress={() => void removePin()}
+            chevron={false}
+            last
+          />
+        ) : null}
+      </ListCard>
 
-      <SettingsSection title="Reminders">
-        <SettingsRow
-          icon={Bell}
-          label="Follow-up reminder time"
-          detail="Evening before a follow-up (7:00 AM on the day)"
+      <GroupLabel>Reminders</GroupLabel>
+      <ListCard>
+        <ListRow
+          icon="notifications-outline"
+          label="Follow-up reminder"
+          sub="The evening before a follow-up, and 7:00 AM on the day"
           value={formatClock(reminderTime.data ?? '19:00')}
           onPress={() => setTimeOpen(true)}
         />
-      </SettingsSection>
-
-      <SettingsSection title="Appearance">
-        <View className="gap-2 p-3">
-          <View className="flex-row items-center gap-3 px-1">
-            <Palette size={22} color="#3E7A5A" />
-            <Text className="text-base text-neutral-900 dark:text-neutral-50">Theme (same as PERAI)</Text>
-          </View>
-          <SegmentedControl
-            value={themePref}
-            onChange={pickTheme}
-            options={(['system', 'light', 'dark'] as const).map((t) => ({
-              value: t,
-              label: THEME_LABEL[t],
-            }))}
-          />
-        </View>
-      </SettingsSection>
-
-      <SettingsSection title="PERAI Ask">
-        <SettingsRow
-          icon={Sparkles}
-          label="Answer from health records"
-          detail="PERAI's Ask can read your visits, medicines, labs and vitals to answer. What it needs for a question is sent to the AI."
-          right={
-            <Switch
-              accessibilityLabel="Let Ask use health records"
-              value={askHealth.data !== 'false'}
-              onValueChange={(v) => void setAskHealth(v)}
-              trackColor={{ true: '#3E7A5A' }}
-            />
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Smart reading">
-        <SettingsRow
-          icon={Sparkles}
-          label={strings.ai.settingsRow}
-          detail="Read scanned papers with AI (optional)"
-          onPress={() => router.push('/carevault/ai-settings')}
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Medicines">
-        <SettingsRow
-          icon={BatteryCharging}
-          label="Reliable reminders"
-          detail="Make sure medicine reminders always fire"
+        <ListRow
+          icon="battery-charging-outline"
+          label="Make reminders reliable"
+          sub="Phone settings that stop medicine reminders being missed"
           onPress={() => router.push('/carevault/battery-guide')}
+          last
         />
-        <SettingsRow icon={FlaskConical} label="Lab trends" onPress={() => router.push('/carevault/labs')} />
-      </SettingsSection>
+      </ListCard>
 
-      <SettingsSection title="Your data">
-        <SettingsRow icon={Wallet} label="Spending" onPress={() => router.push('/carevault/spending')} />
-        <SettingsRow
-          icon={Cloud}
-          label="Cloud backup"
-          detail="Automatic encrypted backup"
-          onPress={() => router.push('/carevault/cloud-backup')}
+      <GroupLabel>Records</GroupLabel>
+      <ListCard>
+        <ListRow icon="flask-outline" label="Lab trends" onPress={() => router.push('/carevault/labs')} />
+        <ListRow icon="wallet-outline" label="Health spending" onPress={() => router.push('/carevault/spending')} />
+        <ListRow
+          icon="scan-outline"
+          label={strings.ai.settingsRow}
+          sub="Read scanned papers with AI (optional)"
+          onPress={() => router.push('/carevault/ai-settings')}
+          last
         />
-        <SettingsRow
-          icon={DatabaseBackup}
+      </ListCard>
+
+      <GroupLabel>Backup</GroupLabel>
+      <ListCard>
+        <ListRow
+          icon="cloud-done-outline"
+          iconColor={c.accent}
           label="Backup & restore"
-          onPress={() => router.push('/carevault/backup')}
+          sub="Together with your notes and money"
+          onPress={() => router.push('/account')}
+          last
         />
-      </SettingsSection>
+      </ListCard>
 
-      <SettingsSection title="About">
-        <SettingsRow
-          icon={Users}
-          label="CareVault"
-          value={`v${Constants.expoConfig?.version ?? '0.1.0'}`}
-        />
-        <SettingsRow
-          icon={Download}
-          label="Check for app updates"
-          detail="Only contacts the update server when you tap this"
-          onPress={() => void checkForUpdates()}
-        />
-        <View className="px-4 py-3">
-          <Text className="text-base text-neutral-700 dark:text-neutral-300">
-            {strings.onboarding.privacyNote}
-          </Text>
-          <Text className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            No accounts, no analytics, no ads. Your records are encrypted on this phone.
-          </Text>
-        </View>
-      </SettingsSection>
+      <View style={{ marginTop: 20, gap: 4 }}>
+        <T size={13} sub style={{ lineHeight: 18 }}>{strings.onboarding.privacyNote}</T>
+        <T size={13} sub style={{ lineHeight: 18 }}>
+          Health records are encrypted on this phone. Appearance, Ask and updates are in PERAI&apos;s Settings.
+        </T>
+      </View>
 
-      {busy ? <Text className="text-center text-base text-neutral-500">Working…</Text> : null}
-
-      <PickerSheet
-        visible={lockOpen}
-        onClose={() => setLockOpen(false)}
-        title="Auto-lock after"
-        options={AUTO_LOCK_OPTIONS}
-        onPick={(id) => void pickAutoLock(id)}
-      />
-      <PickerSheet
-        visible={timeOpen}
-        onClose={() => setTimeOpen(false)}
-        title="Remind me the evening before at"
-        options={REMINDER_TIMES.map((t) => ({ id: t, label: formatClock(t) }))}
-        onPick={(t) => void pickReminderTime(t)}
-      />
+      <BottomSheet visible={lockOpen} onClose={() => setLockOpen(false)} title="Lock after">
+        {AUTO_LOCK_OPTIONS.map((o) => (
+          <SheetAction
+            key={o.id}
+            label={o.label}
+            hint={String(autoLock) === o.id ? 'Current' : undefined}
+            onPress={() => void pickAutoLock(o.id)}
+          />
+        ))}
+      </BottomSheet>
+      <BottomSheet visible={timeOpen} onClose={() => setTimeOpen(false)} title="Remind me the evening before at">
+        {REMINDER_TIMES.map((t) => (
+          <SheetAction
+            key={t}
+            label={formatClock(t)}
+            hint={(reminderTime.data ?? '19:00') === t ? 'Current' : undefined}
+            onPress={() => void pickReminderTime(t)}
+          />
+        ))}
+      </BottomSheet>
     </ScrollView>
   );
 }

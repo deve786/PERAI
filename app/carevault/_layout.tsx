@@ -98,7 +98,7 @@ function RootStack() {
           name="scan"
           options={{ headerShown: false, animation: 'slide_from_bottom' }}
         />
-        <Stack.Screen name="backup" options={{ ...detailHeader, title: 'Backup & restore' }} />
+        <Stack.Screen name="backup" options={{ ...detailHeader, title: 'Health records file' }} />
         <Stack.Screen
           name="profile/new"
           options={{ ...detailHeader, title: 'Add family member' }}

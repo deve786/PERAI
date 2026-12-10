@@ -213,7 +213,7 @@ A new native dependency would need a full APK build, not an OTA.
 
 CareVault, the health-records locker, is a module inside this app. Don't mix it with PERAI's own code.
 
-- Code: `src/carevault` (import as `@cv/...`, shared AI protocol as `@shared/...`) and `app/carevault` (routes live under `/carevault`). Entry: More > CareVault.
+- Code: `src/carevault` (import as `@cv/...`, shared AI protocol as `@shared/...`) and `app/carevault` (routes live under `/carevault`). Entry: More > Health. Settings: one PERAI Settings (`app/settings.tsx`) with a Health section that opens the health-only page (`app/carevault/(tabs)/settings.tsx`, drawn with PERAI components). Backup: one screen, `app/account.tsx` (notes, money and health together); `/expense/account` redirects there.
 - Data: its own SQLCipher database `myhealth.db` (Drizzle migrations, key in secure store). It never touches `perai.db`, `spendly.db` or `perai_sources.db`. Its PIN lock re-engages when you leave the section.
 - Styling: NativeWind/`className` is used **only** in `src/carevault` and `app/carevault`. PERAI screens use `StyleSheet` and `@/ThemeContext`.
 - Backend: its own Supabase project. Set `EXPO_PUBLIC_CAREVAULT_SUPABASE_URL` and `EXPO_PUBLIC_CAREVAULT_SUPABASE_ANON_KEY` (not the PERAI ones). Edge functions and migrations are kept in `carevault-backend/`.

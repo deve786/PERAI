@@ -86,9 +86,9 @@ export default function More() {
 
         <T size={16} weight="700" sub style={styles.heading}>App</T>
         <ListCard>
-          <ListRow icon="medkit-outline" label="CareVault" onPress={() => router.push('/carevault' as never)} />
+          <ListRow icon="medkit-outline" label="Health" onPress={() => router.push('/carevault' as never)} />
           <ListRow icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
-          <ListRow icon="cloud-outline" label="Backup" onPress={() => router.push('/account')} />
+          <ListRow icon="cloud-done-outline" label="Backup & restore" onPress={() => router.push('/account')} />
           <ListRow icon="storefront-outline" label="Shop rules" onPress={() => router.push('/expense/bulk-shop')} />
           <ListRow
             icon="sparkles-outline"

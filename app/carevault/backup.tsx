@@ -154,7 +154,7 @@ export default function BackupScreen() {
 
   return (
     <Screen noTopInset>
-      <Stack.Screen options={{ title: 'Backup & restore' }} />
+      <Stack.Screen options={{ title: 'Health records file' }} />
 
       {busy ? (
         <Card className="items-center gap-2 border-accent">

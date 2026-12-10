@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, type ThemeMode } from '@/expense/theme';
 import { Button, Card, Field, ListCard, ListRow, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
-import { exportCsv } from '@/expense/csv';
 import { fmtMoney } from '@/expense/stats';
 import { checkForOtaUpdate, updateInfo } from '@/expense/ota';
 import { ASK_MODEL, hasApiKey, testAiConnection } from '@/expense/ai/client';
 import { clearAiLogs, getAiLogs, subscribeAiLogs, type AiLogEntry } from '@/expense/ai/logger';
-import { isConfigured as recordBackupConfigured } from '@/sync/client';
-import { isConfigured as expenseBackupConfigured } from '@/expense/sync/client';
+import { currentEmail, isConfigured as backupConfigured } from '@/sync/client';
+import { lastSyncedAt } from '@/sync/sync';
+import { getDb as getHealthDb } from '@cv/db/client';
+import { getSetting as getHealthSetting, setSetting as setHealthSetting } from '@cv/features/settings/queries';
+import { shortDate, timeLabel } from '@/format';
 import { showDialog } from '@/dialogStore';
 import {
   getTitleLanguage,
@@ -73,11 +75,27 @@ export default function Settings() {
   const [editingGroqKey, setEditingGroqKey] = useState(false);
   const [groqKeyText, setGroqKeyText] = useState('');
   const [telegramInterval, setTelegramInterval] = useState(5);
+  const [backupLine, setBackupLine] = useState<string>('Notes, money and health records');
+  const [askHealth, setAskHealth] = useState<boolean | null>(null);
+  const [showAiLog, setShowAiLog] = useState(false);
 
   useEffect(() => {
     void getVoiceLanguage().then(setVoice);
     void getTitleLanguage().then(setTitles);
     void getTelegramAutoSyncInterval().then(setTelegramInterval);
+    // One line about the backup, so its state is visible without opening it.
+    void (async () => {
+      if (!backupConfigured()) return setBackupLine('On this phone only');
+      const [who, last] = await Promise.all([currentEmail().catch(() => null), lastSyncedAt().catch(() => null)]);
+      setBackupLine(!who ? 'Not signed in' : last ? `Last backup ${shortDate(last)}, ${timeLabel(last)}` : 'Signed in');
+    })();
+    void (async () => {
+      try {
+        setAskHealth((await getHealthSetting(await getHealthDb(), 'ask_include_health')) !== 'false');
+      } catch {
+        setAskHealth(null);
+      }
+    })();
     void getSelectedAiModel().then((m) => {
       setSelectedAskModel(m);
       setSelectedModelInMemory(m);
@@ -149,12 +167,12 @@ export default function Settings() {
     });
   }
 
-  async function exportExpenses() {
+  async function chooseAskHealth(on: boolean) {
+    setAskHealth(on);
     try {
-      const n = await exportCsv();
-      if (n === 0) showDialog({ title: 'Nothing to export', message: 'Add some expenses first.' });
-    } catch (e) {
-      showDialog({ title: 'Export failed', message: String(e instanceof Error ? e.message : e) });
+      await setHealthSetting(await getHealthDb(), 'ask_include_health', on ? 'true' : 'false');
+    } catch {
+      setAskHealth(!on);
     }
   }
 
@@ -184,44 +202,16 @@ export default function Settings() {
           contentContainerStyle={{ padding: 20, paddingTop: 0, paddingBottom: 40 }}
           keyboardShouldPersistTaps="handled"
         >
-          <GroupLabel>Money</GroupLabel>
+          {/* The one place everything is backed up and restored. */}
+          <GroupLabel>Backup</GroupLabel>
           <ListCard>
             <ListRow
-              label="Monthly budget"
-              value={budget > 0 ? fmtMoney(budget, symbol) : 'Not set'}
-              onPress={() => setEditingBudget((v) => !v)}
-              chevron={false}
-              right={chevron(editingBudget)}
-            />
-            {editingBudget ? (
-              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
-                <T size={13} sub style={{ marginBottom: 10, lineHeight: 18 }}>
-                  Sets the progress bar on Money. Leave empty for no budget.
-                </T>
-                <Row style={{ gap: 10, alignItems: 'flex-start' }}>
-                  <Field
-                    value={budgetText}
-                    onChangeText={setBudgetText}
-                    placeholder="0"
-                    keyboardType="decimal-pad"
-                    autoFocus
-                    containerStyle={{ flex: 1, marginBottom: 0 }}
-                  />
-                  <Button title="Save" onPress={saveBudget} />
-                </Row>
-              </View>
-            ) : null}
-            <ListRow
-              label="Currency"
+              icon="cloud-done-outline"
+              iconColor={c.accent}
+              label="Backup & restore"
+              sub={backupLine}
+              onPress={() => router.push('/account')}
               last
-              right={
-                <Segmented
-                  options={SYMBOL_OPTIONS}
-                  value={(SYMBOLS as readonly string[]).includes(symbol) ? (symbol as (typeof SYMBOLS)[number]) : '₹'}
-                  onChange={(s) => setSymbol(s)}
-                  style={{ width: 168 }}
-                />
-              }
             />
           </ListCard>
 
@@ -230,11 +220,12 @@ export default function Settings() {
             <Segmented options={MODES} value={mode} onChange={setMode} />
           </Card>
 
-          <GroupLabel>Voice</GroupLabel>
+          <GroupLabel>Voice & language</GroupLabel>
           <ListCard>
             {/* What the recognizer listens for. Malayalam spoken into the English
                 recognizer comes back in English letters, which the app reads. */}
             <ListRow
+              icon="mic-outline"
               label="Language you speak"
               value={voiceLabel}
               onPress={() => setChoosingVoice((v) => !v)}
@@ -273,6 +264,7 @@ export default function Settings() {
               </View>
             ) : null}
             <ListRow
+              icon="text-outline"
               label="Save titles in"
               last
               right={
@@ -289,38 +281,76 @@ export default function Settings() {
             Your note is always kept word for word, whichever you pick. Names are never translated.
           </T>
 
-          <GroupLabel>Manage</GroupLabel>
+          <GroupLabel>Money</GroupLabel>
           <ListCard>
-            <ListRow icon="pricetags-outline" label="Categories" onPress={() => router.push('/expense/categories')} />
-            <ListRow icon="repeat-outline" label="Recurring income & expenses" onPress={() => router.push('/expense/recurring')} />
-            <ListRow icon="people-outline" label="Borrow & Lend" onPress={() => router.push('/expense/borrow-lend')} />
             <ListRow
-              icon="wallet-outline"
-              label="Net Worth & Accounts"
-              onPress={() => router.push('/expense/net-worth')}
+              icon="speedometer-outline"
+              label="Monthly budget"
+              value={budget > 0 ? fmtMoney(budget, symbol) : 'Not set'}
+              onPress={() => setEditingBudget((v) => !v)}
+              chevron={false}
+              right={chevron(editingBudget)}
+            />
+            {editingBudget ? (
+              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
+                <T size={13} sub style={{ marginBottom: 10, lineHeight: 18 }}>
+                  Sets the progress bar on Money. Leave empty for no budget.
+                </T>
+                <Row style={{ gap: 10, alignItems: 'flex-start' }}>
+                  <Field
+                    value={budgetText}
+                    onChangeText={setBudgetText}
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                    autoFocus
+                    containerStyle={{ flex: 1, marginBottom: 0 }}
+                  />
+                  <Button title="Save" onPress={saveBudget} />
+                </Row>
+              </View>
+            ) : null}
+            <ListRow
+              icon="cash-outline"
+              label="Currency"
               last
+              right={
+                <Segmented
+                  options={SYMBOL_OPTIONS}
+                  value={(SYMBOLS as readonly string[]).includes(symbol) ? (symbol as (typeof SYMBOLS)[number]) : '₹'}
+                  onChange={(s) => setSymbol(s)}
+                  style={{ width: 168 }}
+                />
+              }
             />
           </ListCard>
 
-          <GroupLabel>Data</GroupLabel>
+          <GroupLabel>Health</GroupLabel>
           <ListCard>
             <ListRow
-              icon="mic-outline"
-              label="Record backup"
-              value={recordBackupConfigured() ? undefined : 'This phone only'}
-              onPress={() => router.push('/account')}
+              icon="medkit-outline"
+              label="Health settings"
+              sub="Family profiles, PIN lock, reminders"
+              onPress={() => router.push('/carevault/settings' as never)}
             />
             <ListRow
-              icon="cloud-upload-outline"
-              label="Expense backup"
-              value={expenseBackupConfigured() ? undefined : 'This phone only'}
-              onPress={() => router.push('/expense/account')}
+              icon="sparkles-outline"
+              label="Use health records in Ask"
+              sub="Visits, medicines and labs can answer your questions"
+              last
+              right={
+                <Switch
+                  accessibilityLabel="Use health records in Ask"
+                  value={askHealth === true}
+                  disabled={askHealth === null}
+                  onValueChange={(v) => void chooseAskHealth(v)}
+                  trackColor={{ true: c.accent }}
+                />
+              }
             />
-            <ListRow
-              icon="download-outline"
-              label="Export expenses (CSV)"
-              onPress={() => void exportExpenses()}
-            />
+          </ListCard>
+
+          <GroupLabel>Ask & AI</GroupLabel>
+          <ListCard>
             <ListRow
               icon="documents-outline"
               label="Data sources"
@@ -330,70 +360,12 @@ export default function Settings() {
             <ListRow
               icon="paper-plane-outline"
               label="Telegram auto-update"
-              value={telegramInterval > 0 ? `Every ${telegramInterval}m (incremental)` : 'Off'}
+              value={telegramInterval > 0 ? `Every ${telegramInterval} min` : 'Off'}
               onPress={() => router.push('/data-sources' as any)}
-              last
-            />
-          </ListCard>
-
-          <GroupLabel>Updates</GroupLabel>
-          <ListCard>
-            {info.channel && info.channel !== 'n/a' ? (
-              <ListRow label="Channel" value={info.channel} />
-            ) : null}
-            <ListRow
-              icon="cloud-download-outline"
-              label="Check for updates"
-              onPress={() => void checkForOtaUpdate()}
-              last
-            />
-          </ListCard>
-
-          <GroupLabel>AI diagnostics & logs</GroupLabel>
-          <ListCard>
-            <ListRow
-              label="Gemini API"
-              right={
-                <Row style={{ gap: 6 }}>
-                  <Ionicons
-                    name={hasKey ? 'checkmark-circle' : 'alert-circle'}
-                    size={16}
-                    color={hasKey ? c.good : c.danger}
-                  />
-                  <T size={15} weight="600" style={{ color: hasKey ? c.good : c.danger }}>
-                    {hasKey ? 'Key configured' : 'Missing API key'}
-                  </T>
-                </Row>
-              }
             />
             <ListRow
-              label="Groq API Key"
-              value={groqKey ? 'Key configured' : 'Not set'}
-              onPress={() => setEditingGroqKey((v) => !v)}
-              chevron={false}
-              right={chevron(editingGroqKey)}
-            />
-            {editingGroqKey ? (
-              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
-                <T size={13} sub style={{ marginBottom: 10, lineHeight: 18 }}>
-                  Enables ultra-fast Llama 3.3 70B & 8B (~1s response time). Get a free key at console.groq.com/keys.
-                </T>
-                <Row style={{ gap: 10, alignItems: 'flex-start' }}>
-                  <Field
-                    value={groqKeyText}
-                    onChangeText={setGroqKeyText}
-                    placeholder="gsk_..."
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry
-                    containerStyle={{ flex: 1, marginBottom: 0 }}
-                  />
-                  <Button title="Save" onPress={() => void saveGroqKey()} />
-                </Row>
-              </View>
-            ) : null}
-            <ListRow
-              label="Ask Model"
+              icon="chatbubbles-outline"
+              label="Ask model"
               value={AI_MODELS.find((m) => m.value === selectedAskModel)?.label ?? selectedAskModel}
               onPress={() => setChoosingModel((v) => !v)}
               chevron={false}
@@ -441,21 +413,94 @@ export default function Settings() {
               </View>
             ) : null}
             <ListRow
-              label="Extract Model"
-              right={<T size={14} sub tabular>{EXTRACT_MODEL}</T>}
+              icon="key-outline"
+              label="Groq API key"
+              value={groqKey ? 'Set' : 'Not set'}
+              onPress={() => setEditingGroqKey((v) => !v)}
+              chevron={false}
+              right={chevron(editingGroqKey)}
+            />
+            {editingGroqKey ? (
+              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line }}>
+                <T size={13} sub style={{ marginBottom: 10, lineHeight: 18 }}>
+                  Enables ultra-fast Llama 3.3 70B & 8B (~1s response time). Get a free key at console.groq.com/keys.
+                </T>
+                <Row style={{ gap: 10, alignItems: 'flex-start' }}>
+                  <Field
+                    value={groqKeyText}
+                    onChangeText={setGroqKeyText}
+                    placeholder="gsk_..."
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    secureTextEntry
+                    containerStyle={{ flex: 1, marginBottom: 0 }}
+                  />
+                  <Button title="Save" onPress={() => void saveGroqKey()} />
+                </Row>
+              </View>
+            ) : null}
+            <ListRow
+              icon="flash-outline"
+              label="Gemini API"
+              right={
+                <Row style={{ gap: 6 }}>
+                  <Ionicons
+                    name={hasKey ? 'checkmark-circle' : 'alert-circle'}
+                    size={16}
+                    color={hasKey ? c.good : c.danger}
+                  />
+                  <T size={15} weight="600" style={{ color: hasKey ? c.good : c.danger }}>
+                    {hasKey ? 'Ready' : 'Missing key'}
+                  </T>
+                </Row>
+              }
             />
             <ListRow
-              icon="sparkles-outline"
+              icon="pulse-outline"
               label={testingAi ? 'Testing…' : 'Test AI connection'}
               onPress={testingAi ? undefined : () => void testAi()}
+              last
             />
-            {aiLogs.length > 0 ? (
-              <ListRow icon="trash-outline" label="Clear AI logs" onPress={() => clearAiLogs()} chevron={false} />
-            ) : null}
-            <ListRow icon="pulse-outline" label="Activity log" onPress={() => router.push('/logs')} last />
           </ListCard>
 
-          <View style={{ marginTop: 10 }}>
+          <GroupLabel>App</GroupLabel>
+          <ListCard>
+            {info.channel && info.channel !== 'n/a' ? (
+              <ListRow icon="git-branch-outline" label="Update channel" value={info.channel} />
+            ) : null}
+            <ListRow
+              icon="cloud-download-outline"
+              label="Check for updates"
+              onPress={() => void checkForOtaUpdate()}
+            />
+            <ListRow icon="sparkles-outline" label="What's new" onPress={() => router.push('/expense/whats-new')} />
+            <ListRow
+              icon="information-circle-outline"
+              label="Version"
+              right={<T size={15} sub tabular>{APP_VERSION} · build {APP_BUILD}</T>}
+              last
+            />
+          </ListCard>
+
+          <GroupLabel>Troubleshooting</GroupLabel>
+          <ListCard>
+            <ListRow icon="list-outline" label="Activity log" onPress={() => router.push('/logs')} />
+            <ListRow
+              icon="hardware-chip-outline"
+              label="AI log"
+              value={aiLogs.length > 0 ? String(aiLogs.length) : 'Empty'}
+              sub={`Extract model: ${EXTRACT_MODEL}`}
+              onPress={() => setShowAiLog((v) => !v)}
+              chevron={false}
+              right={chevron(showAiLog)}
+              last={aiLogs.length === 0 || !showAiLog}
+            />
+            {showAiLog && aiLogs.length > 0 ? (
+              <ListRow icon="trash-outline" label="Clear AI log" onPress={() => clearAiLogs()} chevron={false} last />
+            ) : null}
+          </ListCard>
+          {showAiLog ? (
+            <View style={{ marginTop: 10 }}>
             {aiLogs.length === 0 ? (
               <T size={13} sub style={{ lineHeight: 18 }}>
                 No AI activity logged yet. Type an expense title to trigger auto-categorisation.
@@ -499,16 +544,11 @@ export default function Settings() {
                 })}
               </View>
             )}
-          </View>
-
-          <GroupLabel>About</GroupLabel>
-          <ListCard>
-            <ListRow label="Version" right={<T size={15} sub tabular>{APP_VERSION} · build {APP_BUILD}</T>} />
-            <ListRow label="What's new" onPress={() => router.push('/expense/whats-new')} last />
-          </ListCard>
+            </View>
+          ) : null}
 
           <T size={13} sub style={{ marginTop: 24, textAlign: 'center', lineHeight: 18 }}>
-            One app, two records — your notes and your expenses each keep their own backup.
+            One app and one backup — notes, money and health records together.
           </T>
         </ScrollView>
       </KeyboardLift>

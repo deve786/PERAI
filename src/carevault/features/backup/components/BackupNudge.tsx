@@ -36,7 +36,7 @@ export function BackupNudge() {
       <Text className="text-sm text-neutral-700 dark:text-neutral-300">
         Your data lives only on this phone. A backup protects it if the phone is lost or reset.
       </Text>
-      <Button title="Back up now" onPress={() => router.push('/carevault/backup')} />
+      <Button title="Back up now" onPress={() => router.push('/account')} />
     </Card>
   );
 }

@@ -34,7 +34,7 @@ export function ExpenseSyncButton() {
 
   return (
     <Pressable
-      onPress={() => router.push('/expense/account')}
+      onPress={() => router.push('/account')}
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={
