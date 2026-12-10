@@ -173,6 +173,21 @@ function listTree(dir: Directory, depth = 2, prefix = ''): string[] {
   return out;
 }
 
+/**
+ * On Android the zip library adds the CONTENTS of a folder, not the folder, so an archive made
+ * from [manifest, db folder, files folder] holds myhealth.db and documents/… at its top level
+ * instead of db/ and files/. Everything at the top that is not the manifest or the database
+ * is gathered into files/ so the stored paths resolve again.
+ */
+async function gatherFiles(root: Directory): Promise<void> {
+  const keep = new Set([MANIFEST_NAME, 'db', FILES_DIR_NAME, DB_NAME, `${DB_NAME}-wal`, `${DB_NAME}-shm`]);
+  const loose = root.list().filter((entry) => !keep.has(entry.name));
+  if (loose.length === 0) return;
+  const files = new Directory(root, FILES_DIR_NAME);
+  if (!files.exists) files.create({ intermediates: true });
+  for (const entry of loose) await entry.move(files);
+}
+
 /** The first file with this name at or below a folder, searched a few levels deep. */
 function findFile(dir: Directory, name: string, depth = 3): File | null {
   try {
@@ -245,6 +260,8 @@ export async function restoreBackup(
     ) {
       throw new RestoreError('This backup was made by an unsupported version.');
     }
+
+    await gatherFiles(root);
 
     onStep('replace');
     await swapInData(root, stagedDb, manifest);
