@@ -5,6 +5,8 @@ import { Text } from '@cv/components/ui/Text';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useTheme } from '@/ThemeContext';
+
 import { strings } from '@cv/lib/strings';
 import { useToastStore, type ToastKind } from '@cv/store/toast';
 
@@ -20,6 +22,7 @@ export function ToastHost() {
   const current = useToastStore((s) => s.current);
   const dismiss = useToastStore((s) => s.dismiss);
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
 
   useEffect(() => {
     if (!current) return;
@@ -34,17 +37,20 @@ export function ToastHost() {
     <View
       pointerEvents="box-none"
       className="absolute inset-x-0 bottom-0 items-center px-4"
-      style={{ paddingBottom: insets.bottom + 72 }}
+      style={{ paddingBottom: insets.bottom + 24, zIndex: 1000, elevation: 1000 }}
     >
       <Animated.View
         key={current.id}
         entering={FadeInDown.duration(180)}
         exiting={FadeOutDown.duration(150)}
         accessibilityLiveRegion="polite"
-        className="min-h-12 w-full max-w-md flex-row items-center gap-3 rounded-field bg-neutral-900 px-4 py-2 dark:bg-neutral-100"
+        className="min-h-12 w-full max-w-md flex-row items-center gap-3 rounded-field px-4 py-2"
+        style={{ backgroundColor: colors.ink }}
       >
         <Icon size={22} color={iconColor[current.kind]} />
-        <Text className="flex-1 text-base text-white dark:text-neutral-900">{current.text}</Text>
+        <Text className="flex-1 text-base" style={{ color: colors.paper }}>
+          {current.text}
+        </Text>
         {current.actionLabel ? (
           <Pressable
             accessibilityRole="button"

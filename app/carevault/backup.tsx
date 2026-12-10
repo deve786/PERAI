@@ -53,6 +53,7 @@ export default function BackupScreen() {
 
   const [picked, setPicked] = useState<{ file: File; name: string } | null>(null);
   const [restorePw, setRestorePw] = useState('');
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const busy = step !== null;
   const pwError =
@@ -97,6 +98,7 @@ export default function BackupScreen() {
 
   const restore = async () => {
     if (!picked || !restorePw) return;
+    setRestoreError(null);
     const ok = await confirmAsync(
       'Replace all data on this phone?',
       'Everything currently in CareVault (visits, documents, expenses) will be replaced by the contents of this backup. This cannot be undone.',
@@ -113,8 +115,13 @@ export default function BackupScreen() {
       router.replace('/carevault');
     } catch (e) {
       setStep(null);
-      if (e instanceof BackupCryptoError || e instanceof RestoreError) toast.error(e.message);
-      else toast.error('Could not restore this backup. Your current data was not changed.');
+      // Shown on the screen as well as in a toast, so the reason can always be read.
+      const reason =
+        e instanceof BackupCryptoError || e instanceof RestoreError
+          ? e.message
+          : `Could not restore this backup. Your current data was not changed. (${e instanceof Error ? `${e.name}: ${e.message}` : String(e)})`.slice(0, 300);
+      setRestoreError(reason);
+      toast.error(reason);
     }
   };
 
@@ -206,7 +213,10 @@ export default function BackupScreen() {
               secureTextEntry
               autoCapitalize="none"
               value={restorePw}
-              onChangeText={setRestorePw}
+              onChangeText={(v) => {
+                setRestorePw(v);
+                setRestoreError(null);
+              }}
               editable={!busy}
             />
             <Button
@@ -216,6 +226,11 @@ export default function BackupScreen() {
               disabled={busy || !restorePw}
               onPress={() => void restore()}
             />
+            {restoreError ? (
+              <Text accessibilityLiveRegion="polite" className="text-base text-red-600">
+                {restoreError}
+              </Text>
+            ) : null}
           </>
         ) : null}
       </Card>
