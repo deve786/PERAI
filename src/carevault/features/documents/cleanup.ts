@@ -43,8 +43,16 @@ export async function cleanupOrphanFiles(db: Db): Promise<number> {
   return removed;
 }
 
+let pausedUntil = 0;
+
+/** Holds the cleanup off for a while — a restore has just put files in place and nothing has read them yet. */
+export function pauseOrphanCleanup(ms = 15 * 60_000): void {
+  pausedUntil = Date.now() + ms;
+}
+
 /** Runs the cleanup at most once a day (called when the app opens). */
 export async function cleanupOrphanFilesDaily(db: Db): Promise<void> {
+  if (Date.now() < pausedUntil) return;
   const last = await getSetting(db, 'last_cleanup_at');
   if (last && Date.now() - Date.parse(last) < 86_400_000) return;
   await cleanupOrphanFiles(db);

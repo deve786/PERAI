@@ -14,6 +14,7 @@ import { useDb, useDbReload } from '@cv/db/DbProvider';
 import { useDbQuery } from '@cv/db/useDbQuery';
 import { BackupCryptoError } from '@cv/features/backup/crypto';
 import {
+  checkRestoredFiles,
   createBackup,
   daysSinceBackup,
   getLastBackupAt,
@@ -122,10 +123,21 @@ export default function BackupScreen() {
       } catch {
         // the alert below still says what the backup held
       }
+      let papers = '';
+      try {
+        const report = await checkRestoredFiles(await getDb());
+        papers = report.documents
+          ? ` Papers: ${report.found} of ${report.documents} files found${
+              report.found < report.documents ? ` (folder holds: ${report.layout.join(', ') || 'nothing'})` : ''
+            }.`
+          : '';
+      } catch {
+        // the counts above still show
+      }
       const held = `The backup held ${manifest.counts.visits} visits and ${manifest.counts.documents} documents.`;
       Alert.alert(
         have > 0 || manifest.counts.visits === 0 ? 'Backup restored' : 'Restored, but no visits found',
-        have >= 0 ? `${held} This phone now has ${have} visits.` : held,
+        have >= 0 ? `${held} This phone now has ${have} visits.${papers}` : held,
       );
       router.replace('/carevault');
     } catch (e) {

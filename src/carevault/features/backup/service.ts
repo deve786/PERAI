@@ -8,6 +8,7 @@ import { openDatabaseSync } from 'expo-sqlite';
 
 import { getOrCreateDbKey, setDbKey } from '@cv/features/security/dbKey';
 import { STRIP_CHATS_SQL } from './chats';
+import { pauseOrphanCleanup } from '@cv/features/documents/cleanup';
 import { FILES_DIR_NAME, filesRoot } from '@cv/lib/files';
 import { nowIso } from '@cv/lib/ids';
 
@@ -279,6 +280,7 @@ async function swapInData(
   stagedDb: File,
   manifest: BackupManifest,
 ): Promise<void> {
+  pauseOrphanCleanup();
   await closeDb();
 
   const dbUri = `${databaseDirectoryUri()}/${DB_NAME}`;
@@ -332,6 +334,49 @@ async function swapInData(
   } finally {
     removeIfExists(aside);
   }
+}
+
+/**
+ * A files folder that ended up inside the files folder (files/files/…) is unwrapped, so every
+ * stored path resolves again. Moving a folder onto one that already exists puts it inside.
+ */
+async function unnestFiles(): Promise<void> {
+  const root = filesRoot();
+  const nested = new Directory(root, FILES_DIR_NAME);
+  if (!nested.exists) return;
+  for (const entry of nested.list()) {
+    try {
+      await entry.move(new Directory(root.uri));
+    } catch {
+      // already there: leave it
+    }
+  }
+  removeIfExists(new Directory(root, FILES_DIR_NAME));
+}
+
+export interface RestoredFilesReport {
+  documents: number;
+  found: number;
+  /** What is on disk under the files folder, a couple of levels deep. */
+  layout: string[];
+}
+
+/** After a restore: how many of the stored papers have their file on this phone. */
+export async function checkRestoredFiles(db: Db): Promise<RestoredFilesReport> {
+  const count = async (): Promise<{ documents: number; found: number }> => {
+    const rows = await db.all<{ file_path: string }>(
+      sql`SELECT file_path FROM documents WHERE deleted_at IS NULL`,
+    );
+    let found = 0;
+    for (const r of rows) if (new File(filesRoot(), r.file_path).exists) found++;
+    return { documents: rows.length, found };
+  };
+  let c = await count();
+  if (c.found < c.documents) {
+    await unnestFiles();
+    c = await count();
+  }
+  return { ...c, layout: listTree(filesRoot(), 2).slice(0, 8) };
 }
 
 // ---------------------------------------------------------------- backup reminders
