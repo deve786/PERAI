@@ -98,7 +98,16 @@ export default function ShipsScreen() {
     setSetting(LAST_SHIP_KEY, key).catch(() => {});
   };
 
-  const filtered = ships.filter((s) => !query.trim() || s.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const [showRare, setShowRare] = useState(false);
+  // Ships that keep turning up first; one seen in a single post more than 3 days ago waits behind "Show more".
+  const regular = (s: ShipSummary) =>
+    s.reports >= 2 || (s.status.lastReport != null && now.getTime() - Date.parse(s.status.lastReport) < 3 * 864e5) || s.key === ship?.key;
+  const q = query.trim().toLowerCase();
+  const matching = ships.filter((s) => !q || s.name.toLowerCase().includes(q));
+  const main = q ? matching : matching.filter(regular);
+  const rare = q ? [] : matching.filter((s) => !regular(s));
+  const filtered = showRare ? [...main, ...rare] : main;
+  const regularCount = ships.filter(regular).length;
 
   return (
     <Screen>
@@ -160,7 +169,7 @@ export default function ShipsScreen() {
               <T size={17} weight="700" numberOfLines={1}>{ship?.name}</T>
             </View>
             <View style={[styles.countPill, { backgroundColor: c.well }]}>
-              <T size={12} sub tabular>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}</T>
+              <T size={12} sub tabular>{regularCount} {regularCount === 1 ? 'ship' : 'ships'}</T>
             </View>
             <Ionicons name="chevron-down" size={20} color={c.sub} />
           </Pressable>
@@ -192,7 +201,7 @@ export default function ShipsScreen() {
         </ScrollView>
       )}
 
-      <BottomSheet visible={picking} onClose={() => { setPicking(false); setQuery(''); }} title="Choose a ship">
+      <BottomSheet visible={picking} onClose={() => { setPicking(false); setQuery(''); setShowRare(false); }} title="Choose a ship">
         <View style={[styles.search, { backgroundColor: c.well }]}>
           <Ionicons name="search" size={16} color={c.sub} />
           <TextInput
@@ -208,6 +217,13 @@ export default function ShipsScreen() {
           <ShipOption key={s.key} ship={s} active={s.key === ship?.key} onPress={() => choose(s.key)} now={now} />
         ))}
         {filtered.length === 0 ? <T sub style={{ textAlign: 'center', paddingVertical: 20 }}>No ship by that name</T> : null}
+        {rare.length > 0 && !showRare ? (
+          <Pressable onPress={() => setShowRare(true)} accessibilityRole="button" style={styles.more}>
+            <T size={14} weight="600" style={{ color: c.accent }}>
+              Show {rare.length} more seen only once
+            </T>
+          </Pressable>
+        ) : null}
       </BottomSheet>
 
       <BottomSheet visible={!!source} onClose={() => setSource(null)} title="From the post">
@@ -487,5 +503,6 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, fontFamily: FONTS.sans },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 10, borderRadius: radius.md },
   optionIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  more: { paddingVertical: 14, alignItems: 'center' },
   quote: { borderLeftWidth: 3, padding: 12, borderRadius: 8 },
 });

@@ -3075,6 +3075,12 @@ section('ship tracker');
   check('MSV joined to the name', names('MSV.SAVAI TOKALI DEPTD FROM BEYPORE') === 'MSV Savai Tokali');
   check('a ship named after an island keeps its name', names('MV Kavaratti departed Kochi') === 'MV Kavaratti');
   check('ordinary words are not ships', names("I'm told the counter opens a.m. tomorrow. Mt road closed") === '' || !/Old|Omorrow/.test(names("I'm told the counter opens a.m. tomorrow.")));
+  check('words after the name are not the name', names('MV Lakshadweep Sea Revised schedule') === 'MV Lakshadweep Sea' && names('MV Corals Departure Kochi') === 'MV Corals' && names('MSV Savai Tokali Arrival') === 'MSV Savai Tokali');
+  check('a known ship is cut to its name', names('MV Lakshadweep Sea Programme Kavaratti', ['LAKSHADWEEP SEA']) === 'MV Lakshadweep Sea');
+  check('a name is at most three words', names('MSV Al Noor Star Line departed Kochi').split(' ').length <= 4);
+  check('a longer spelling folds into the ship', groupShipKeys(['SAVAI TOKALI', 'SAVAI TOKALI', 'SAVAI TOKALI EXPRESS']).get('SAVAI TOKALI EXPRESS') === 'SAVAI TOKALI');
+  check('a known ship takes its longer spellings', groupShipKeys(['LAKSHADWEEP SEA BHARAT', 'LAKSHADWEEP SEA BHARAT', 'LAKSHADWEEP SEA'], ['LAKSHADWEEP SEA']).get('LAKSHADWEEP SEA BHARAT') === 'LAKSHADWEEP SEA');
+  check('ships sharing a first word are not folded together', groupShipKeys(['SAGAR', 'SAGAR', 'SAGAR SAMRAJ', 'SAGAR YUVARAJ'], ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']).get('SAGAR YUVARAJ') === 'SAGAR YUVARAJ');
   check('a known ship without its prefix', names('Thilakkam departed Kochi', ['THILAAKKKAM']) === 'Thilakkam');
 
   const post = (id: string, text: string, at: Date) => ({ id, text, postedAt: at.toISOString(), channel: 'lakport' });
@@ -3084,6 +3090,10 @@ section('ship tracker');
   check('from A to B', ev('MSV.SAVAI TOKALI DEPTD FROM BEYPORE TO ANDROTH/KVT TODAY MORNING 02/12/0545 HRS') === 'departed:Beypore>Androth@2/12 05:45');
   check('where it is bound, after the time', ev('MV Corals ETD Agatti 1120 hrs to Kavaratti') === 'etd:Agatti>Kavaratti@1/12 11:20');
   check('a post with no movement in it gives nothing', ev('Passengers are informed the ticket counter opens at Kochi 0900 hrs') === '');
+  check('departed before midnight, posted after', readShipEvents(post('m', 'MV Corals departed Kochi 2330 hrs', new Date(2026, 11, 2, 0, 20)))[0]?.at === new Date(2026, 11, 1, 23, 30).toISOString());
+  check('due early morning, posted late at night', readShipEvents(post('n', 'MV Corals ETA Agatti 0600 hrs', new Date(2026, 11, 1, 22, 0)))[0]?.at === new Date(2026, 11, 2, 6, 0).toISOString());
+  check('a time given with its day is kept as it is', readShipEvents(post('o', 'MV Corals ETA Agatti today 0600 hrs', new Date(2026, 11, 1, 22, 0)))[0]?.at === new Date(2026, 11, 1, 6, 0).toISOString());
+  check('Departure and Arrival are movements', ev('MV Corals Departure Kochi 2100 hrs') === 'etd:Kochi@1/12 21:00' && ev('MSV Savai Tokali Arrival Androth 0700 hrs').startsWith('eta:Androth'));
   check('arrived', ev('MV Lakshadweep Sea arrived Kavaratti 1015 hrs') === 'arrived:Kavaratti@1/12 10:15');
   check('the ship carries over to the next line', ev('MV Corals\nArrived Agatti 0800 hrs\nDeparted Agatti 1100 hrs') === 'arrived:Agatti@1/12 08:00 ; departed:Agatti@1/12 11:00');
   check('no ship, no movement', ev('Departed Kochi 2130 hrs') === '');
@@ -3098,7 +3108,7 @@ section('ship tracker');
     post('c', 'MV Corals ETA Minicoy today 0640hrs.', posted),
   ];
   const all = buildShipEvents(posts);
-  const thil = all.filter((e) => e.shipKey === 'THILAAKKKAM');
+  const thil = all.filter((e) => e.shipKey === 'THILAAKKAM');
   check('the same movement from two posts counts once', thil.length === 2 && all.length === 3);
 
   const status = (now: Date) => shipStatus(thil, now);

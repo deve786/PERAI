@@ -115,7 +115,19 @@ const NAME_STOP = new Set([
   'to', 'today', 'tomorrow', 'tonight', 'yesterday', 'operations', 'operation', 'schedule', 'on', 'for', 'with', 'and', 'hrs',
   'hr', 'expected', 'berthed', 'anchored', 'the', 'cargo', 'passenger', 'passengers', 'voyage', 'trip', 'master', 'morning',
   'evening', 'night', 'cancelled', 'canceled', 'delayed', 'shifted', 'in', 'via', 'service', 'ship', 'vessel', 'now',
+  // Words a notice puts after a ship's name that are never part of it ("MV Lakshadweep Sea Revised schedule").
+  'revised', 'revision', 'rev', 'departure', 'departures', 'arrival', 'arrivals', 'arr', 'dep', 'programme', 'program',
+  'prog', 'tentative', 'timing', 'timings', 'time', 'times', 'date', 'dated', 'details', 'detail', 'update', 'updated',
+  'updates', 'status', 'position', 'report', 'notice', 'information', 'info', 'plan', 'planned', 'rescheduled', 'postponed',
+  'preponed', 'changed', 'change', 'modified', 'new', 'latest', 'sch', 'no', 'number', 'pax', 'ticket', 'tickets',
+  'booking', 'bookings', 'counter', 'ex', 'also', 'which', 'that', 'as', 'by', 'after', 'before', 'due', 'are', 'be', 'not',
+  'cancellation', 'extra', 'additional', 'special', 'route', 'round', 'onward', 'return', 'service', 'services', 'movement',
+  'movements', 'sailings', 'trips', 'voyages', 'or', 'of', 'it', 'its', 'this', 'next', 'last', 'first', 'second', 'third',
+  'am', 'pm', 'p', 'a', 'm', 'v', 'ms', 'mt', 'mv', 'msv', 'hsc', 'only', 'again', 'still', 'yet', 'please', 'kindly', 'note',
 ]);
+
+/** A ship's name is at most this many words ("Sagar Yuvaraj", "Lakshadweep Sea", "Savai Tokali"). */
+const MAX_NAME_WORDS = 3;
 
 const titleCase = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 
@@ -126,6 +138,18 @@ export function shipKeyOf(name: string): string {
 function prefixOf(raw: string): string {
   const p = raw.toUpperCase().replace(/[^A-Z]/g, '');
   return p === 'MSV' || p === 'MT' || p === 'HSC' || p === 'LCT' ? p : 'MV';
+}
+
+/** The longest known name the words of `key` begin with, spelled close enough, or null. */
+function startsWithKnown(key: string, known: string[]): string | null {
+  const words = key.split(' ');
+  let best: string | null = null;
+  for (const k of known) {
+    const parts = k.split(' ');
+    if (parts.length > words.length || (best && parts.length <= best.split(' ').length)) continue;
+    if (parts.every((p, j) => closeWord(words[j], p))) best = k;
+  }
+  return best;
 }
 
 const closeWord = (a: string, b: string) =>
@@ -189,9 +213,17 @@ export function findShipMentions(text: string, known: string[] = []): ShipMentio
       if (i > 0 && (NAME_STOP.has(lower) || matchPort(lower))) break;
       if (!w) break;
       kept.push(w);
+      if (kept.length === MAX_NAME_WORDS) break;
     }
     if (kept.length === 0) continue;
-    const key = shipKeyOf(kept.join(' '));
+    let key = shipKeyOf(kept.join(' '));
+    // A name that starts with a ship already known is that ship, whatever follows it.
+    const knownStart = known.length ? startsWithKnown(key, known) : null;
+    if (knownStart && knownStart !== key) {
+      const n = knownStart.split(' ').length;
+      kept.splice(n);
+      key = knownStart;
+    }
     if (!key || key.length < 3) continue;
     const start = m.index + m[0].indexOf(m[1]);
     out.push({ key, name: `${prefixOf(m[1])} ${titleCase(kept.join(' '))}`, index: start, end: m.index + m[0].length });
@@ -240,7 +272,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
  * "today 0640hrs", "tomorrow 2100 hrs", "2130", "02/2100" (day 2 at 21:00), "02/12/0545"
  * (2 Dec at 05:45), "02.12.2026", "6.30 pm". Null when it names no day and no time.
  */
-export function parseShipTime(phrase: string, posted: Date): { at: Date; timeKnown: boolean } | null {
+export function parseShipTime(phrase: string, posted: Date): { at: Date; timeKnown: boolean; dayGiven: boolean } | null {
   let text = ` ${phrase.toLowerCase()} `;
   let day: number | null = null;
   let month: number | null = null;
@@ -341,15 +373,15 @@ export function parseShipTime(phrase: string, posted: Date): { at: Date; timeKno
     base = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
   }
   const at = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour ?? 0, hour === null ? 0 : minute, 0, 0);
-  return { at, timeKnown: hour !== null };
+  return { at, timeKnown: hour !== null, dayGiven: day !== null || offset !== null };
 }
 
 // ---------------------------------------------------------------- reading a post
 
 const VERBS: { kind: ShipEventKind; re: RegExp }[] = [
-  { kind: 'etd', re: /\b(etd|will (?:depart|sail|leave)|departs|departing|sails|sailing from|leaving)\b/gi },
+  { kind: 'etd', re: /\b(etd|will (?:depart|sail|leave)|departs|departing|departure|sails|sailing from|leaving)\b/gi },
   { kind: 'departed', re: /\b(departed|deptd|dept\.?|sailed|left|sailed out)\b/gi },
-  { kind: 'eta', re: /\b(eta|expected (?:at|in|to reach)|arriving(?: at| in)?|will (?:arrive|reach)(?: at| in)?)\b/gi },
+  { kind: 'eta', re: /\b(eta|arrival|expected (?:at|in|to reach)|arriving(?: at| in)?|will (?:arrive|reach)(?: at| in)?)\b/gi },
   { kind: 'arrived', re: /\b(arrived|arrd|reached|berthed|anchored)\b/gi },
   { kind: 'at', re: /\b(operations? (?:at|in)|is at|now at|at anchorage)\b/gi },
 ];
@@ -435,6 +467,14 @@ export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent
       if (!ship) continue;
       const toPort = h.kind === 'departed' || h.kind === 'etd' ? destinationAfter(found.rest) : null;
       const time = parseShipTime(found.rest, posted);
+      // A clock time with no day is on the day nearest the post: "departed 2330 hrs" posted at 00:20
+      // was last night, "ETA 0600 hrs" posted at 22:00 is tomorrow morning.
+      if (time && time.timeKnown && !time.dayGiven) {
+        const gap = time.at.getTime() - posted.getTime();
+        const done = h.kind === 'departed' || h.kind === 'arrived' || h.kind === 'at';
+        if (done && gap > 12 * 3600e3) time.at = new Date(time.at.getTime() - 864e5);
+        if (!done && gap < -12 * 3600e3) time.at = new Date(time.at.getTime() + 864e5);
+      }
       events.push({
         shipKey: ship.key,
         shipName: ship.name,
@@ -458,7 +498,7 @@ export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent
 // ---------------------------------------------------------------- one ship, many spellings
 
 /** Groups spellings that are clearly the same ship ("THILAKKAM", "THILAAKKKAM"). Maps each key to the group's key. */
-export function groupShipKeys(keys: string[]): Map<string, string> {
+export function groupShipKeys(keys: string[], seeds: string[] = []): Map<string, string> {
   const counts = new Map<string, number>();
   for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
   const ordered = [...counts.keys()].sort((a, b) => (counts.get(b)! - counts.get(a)!) || b.length - a.length);
@@ -469,6 +509,29 @@ export function groupShipKeys(keys: string[]): Map<string, string> {
       return editDistance(k, l) <= limit;
     });
     leader.set(k, same ?? k);
+  }
+  // "LAKSHADWEEP SEA REVISED" is "LAKSHADWEEP SEA": a name that is another name with words added
+  // joins the shorter one, when that one is a known ship or is mentioned at least as often.
+  const total = new Map<string, number>();
+  for (const [k, l] of leader) total.set(l, (total.get(l) ?? 0) + counts.get(k)!);
+  const leaders = [...total.keys()];
+  const seedSet = new Set(seeds);
+  const fold = new Map<string, string>();
+  for (const long of leaders) {
+    let best: string | null = null;
+    for (const short of leaders) {
+      if (short === long || !long.startsWith(short + ' ')) continue;
+      const ok = seedSet.has(short) || total.get(short)! >= total.get(long)!;
+      // Never fold into a word that begins several known ships ("SAGAR" of Sagar Samraj and Sagar Yuvaraj).
+      const shared = seeds.filter((sd) => sd.startsWith(short + ' ')).length > 1;
+      if (ok && !shared && (!best || short.length > best.length)) best = short;
+    }
+    if (best) fold.set(long, best);
+  }
+  for (const [k, l] of leader) {
+    let to = l;
+    for (let guard = 0; fold.has(to) && guard < 5; guard++) to = fold.get(to)!;
+    leader.set(k, to);
   }
   return leader;
 }
@@ -585,7 +648,7 @@ export function seedShipKeys(): string[] {
 
 /** Joins spellings of the same ship and drops repeats. */
 export function finishShipEvents(all: ShipEvent[]): ShipEvent[] {
-  const leader = groupShipKeys(all.map((e) => e.shipKey));
+  const leader = groupShipKeys(all.map((e) => e.shipKey), seedShipKeys());
   return dedupeEvents(all.map((e) => ({ ...e, shipKey: leader.get(e.shipKey) ?? e.shipKey })));
 }
 
