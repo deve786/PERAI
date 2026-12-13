@@ -10,7 +10,7 @@ import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Empty, Screen, T, TopBar } from '@/expense/ui';
 import { checkAndSyncTelegram } from '@/sources/telegramAutoSync';
 import { loadShipData, SHIP_LOOKBACK_DAYS, type ShipData, type ShipPost } from '@/sources/shipTracker';
-import { relativeTime, shipStatus, statusLine, summariseShips, type ShipEvent, type ShipState, type ShipSummary } from '@/sources/shipLogic';
+import { relativeTime, SHIP_CATEGORIES, shipCategory, shipStatus, statusLine, summariseShips, type ShipEvent, type ShipState, type ShipSummary } from '@/sources/shipLogic';
 
 const LAST_SHIP_KEY = 'ship_tracker_last';
 
@@ -213,9 +213,24 @@ export default function ShipsScreen() {
             autoCorrect={false}
           />
         </View>
-        {filtered.map((s) => (
-          <ShipOption key={s.key} ship={s} active={s.key === ship?.key} onPress={() => choose(s.key)} now={now} />
-        ))}
+        {SHIP_CATEGORIES.map((cat) => {
+          const group = filtered.filter((s) => shipCategory(s.name) === cat.key);
+          if (group.length === 0) return null;
+          return (
+            <View key={cat.key}>
+              <View style={styles.groupHead}>
+                <T size={12} weight="700" sub style={{ letterSpacing: 0.5, textTransform: 'uppercase' }}>{cat.label}</T>
+                <T size={11} faint>{cat.hint}</T>
+                <View style={[styles.groupCount, { backgroundColor: c.well }]}>
+                  <T size={11} sub tabular>{group.length}</T>
+                </View>
+              </View>
+              {group.map((s) => (
+                <ShipOption key={s.key} ship={s} active={s.key === ship?.key} onPress={() => choose(s.key)} now={now} />
+              ))}
+            </View>
+          );
+        })}
         {filtered.length === 0 ? <T sub style={{ textAlign: 'center', paddingVertical: 20 }}>No ship by that name</T> : null}
         {rare.length > 0 && !showRare ? (
           <Pressable onPress={() => setShowRare(true)} accessibilityRole="button" style={styles.more}>
@@ -503,6 +518,8 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, fontFamily: FONTS.sans },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 10, borderRadius: radius.md },
   optionIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  groupHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingTop: 14, paddingBottom: 4 },
+  groupCount: { marginLeft: 'auto', paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill },
   more: { paddingVertical: 14, alignItems: 'center' },
   quote: { borderLeftWidth: 3, padding: 12, borderRadius: 8 },
 });

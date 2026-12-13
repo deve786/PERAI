@@ -17,7 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
-import { buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
+import { buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
   guessDateRange,
   selectRelevantMemories,
@@ -3136,6 +3136,7 @@ section('ship tracker');
   check('it is listed with its prefix', summariseShips(buildShipEvents([post('e', 'Cheriyapani ETD Kochi 1000 hrs', posted)]), posted)[0]?.name === 'HSC Cheriyapani');
   check('two ships sharing a first word stay apart', names('Sagar Yuvaraj departed Kochi', ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']) === 'Sagar Yuvaraj');
   check('a known ship is listed under its known name', summariseShips(buildShipEvents([post('q', 'MV Sagar Yuvraj arrived Kavaratti 0900 hrs', posted)]), posted)[0]?.name === 'MV Sagar Yuvaraj');
+  check('ships are grouped by prefix', shipCategory('MV Corals') === 'ship' && shipCategory('HSC Parali') === 'vessel' && shipCategory('MSV Savai Tokali') === 'msv' && shipCategory('MT Thilaakkam') === 'other' && shipCategory('LCT Something') === 'other' && shipCategory('Unnamed') === 'other');
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }
 

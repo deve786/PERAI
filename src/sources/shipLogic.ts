@@ -673,6 +673,25 @@ export function shipStatus(events: ShipEvent[], now: Date, staleDays = 10): Ship
   return { ...base, state: 'in-port', port: last.port, since: last.at ?? last.postedAt };
 }
 
+export type ShipCategory = 'ship' | 'vessel' | 'msv' | 'other';
+
+/** The groups the ship list is shown in, in order. */
+export const SHIP_CATEGORIES: { key: ShipCategory; label: string; hint: string }[] = [
+  { key: 'ship', label: 'Ships', hint: 'MV' },
+  { key: 'vessel', label: 'Vessels', hint: 'HSC' },
+  { key: 'msv', label: 'MSV', hint: 'Sailing vessels' },
+  { key: 'other', label: 'Others', hint: 'Tankers, barges, the rest' },
+];
+
+/** Which group a ship belongs to, from the prefix in its name. */
+export function shipCategory(name: string): ShipCategory {
+  const prefix = name.split(' ')[0].toUpperCase();
+  if (prefix === 'MV') return 'ship';
+  if (prefix === 'HSC') return 'vessel';
+  if (prefix === 'MSV') return 'msv';
+  return 'other';
+}
+
 export interface ShipSummary {
   key: string;
   name: string;
