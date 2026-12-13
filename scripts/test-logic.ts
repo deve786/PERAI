@@ -3137,6 +3137,16 @@ section('ship tracker');
   check('two ships sharing a first word stay apart', names('Sagar Yuvaraj departed Kochi', ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']) === 'Sagar Yuvaraj');
   check('a known ship is listed under its known name', summariseShips(buildShipEvents([post('q', 'MV Sagar Yuvraj arrived Kavaratti 0900 hrs', posted)]), posted)[0]?.name === 'MV Sagar Yuvaraj');
   check('ships are grouped by prefix', shipCategory('MV Corals') === 'ship' && shipCategory('HSC Parali') === 'vessel' && shipCategory('MSV Savai Tokali') === 'msv' && shipCategory('MT Thilaakkam') === 'other' && shipCategory('LCT Something') === 'other' && shipCategory('Unnamed') === 'other');
+  // Posts as the channel writes them (public posts, shortened).
+  const real = (text: string) => [...new Set(buildShipEvents([post('r', text, posted)]).map((e) => e.shipKey))].join();
+  check('weights are not ships', real('50MT Cement 800Bag Timber. 03 MT Bike- 04 Nos ETA Beypore tomorrow') === '' && names('01.5MT Tiles.') === '' && names('2 MT Fresh water at KLP') === '');
+  check('along side and cast off are not part of a name', real('HSC CHERIYA PANI ALONG SIDE KADMAT JETTY 1208 CASTED OFF 1215') === 'CHERIYAPANI' && real('MV. LACCADIVES ALONG SIDE KVT JETTY AT 1250 HRS') === 'LACCADIVES');
+  check('Blue and Black Marlin stay two ships', real('HSC BLUE MERLIN DEPARTED FROM AMN AT 1200 hrs') === 'BLUE MARLIN' && real('HSC BLACKMERLIN DEPARTED FROM AGT AT 0910 hrs') === 'BLACK MARLIN' && real('HSC BLU M DEPT DE KVT TO AGT 0635 HRS') === 'BLUE MARLIN' && real('HSC BLK M DEPT DE KVT 1030 HRS') === 'BLACK MARLIN');
+  check('lower-case names keep their later words', real('MV. Sagar samraj berthed Agatti jetty at 1940hrs') === 'SAGAR SAMRAJ' && real('MV Sager samraj departed from cht at 1030 hrs') === 'SAGAR SAMRAJ' && real('MV Lakshadweep sea departed Kochi 1230 HRS') === 'LAKSHADWEEP SEA');
+  check('short forms of the ships', real('MV Eli Kalpeni dept AMN 1900HRS') === 'ELIKALPENI' && real('MV Lak Sea 0830hrs arrived Kochi') === 'LAKSHADWEEP SEA' && real('HSC Vpani dept Kochi 0825hrs ETA androth 1700hrs') === 'VALIYAPANI' && real('HSC Cpani dept kochi 0630hrs') === 'CHERIYAPANI');
+  check('cargo vessels spelled many ways are one', ['MSV.AL-BADRIYA 2 DEPT FROM BITRA TO CHETLATH AT 0700', 'MSV ALBADRIYA 2 MNG443 DEPARTED FROM MNG TO MCY AT 0730 HRS', 'MSV.BADARIYA-2 VSL DEPARTED FROM KDT'].map((t) => real(t)).join('|') === 'AL BADRIYA|AL BADRIYA|AL BADRIYA');
+  check('Shree before a name is dropped', real('MSV Sree Murugan Thunai departed from Kalpeni to Beypore') === 'MURUGAN THUNAI' && real('*MSV SHREE MURUGANTHUNAI* DEPARTED BEYPORE 1315') === 'MURUGAN THUNAI');
+  check('registration letters are not part of a name', names('MSV.MARINE LINE CLR - 196 departed Kochi') === 'MSV Marine Line' && names('MSV Salamath CLR-154 deptd from KDT') === 'MSV Salamath');
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }
 

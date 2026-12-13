@@ -9,7 +9,7 @@ import { dayLabel, shortDate, timeLabel } from '@/format';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Empty, Screen, T, TopBar } from '@/expense/ui';
 import { checkAndSyncTelegram } from '@/sources/telegramAutoSync';
-import { loadShipData, SHIP_LOOKBACK_DAYS, type ShipData, type ShipPost } from '@/sources/shipTracker';
+import { buildShipData, loadSavedShipData, loadShipPost, savedShipDataIsCurrent, SHIP_LOOKBACK_DAYS, type ShipData, type ShipPost } from '@/sources/shipTracker';
 import { relativeTime, SHIP_CATEGORIES, shipCategory, shipStatus, statusLine, summariseShips, type ShipEvent, type ShipState, type ShipSummary } from '@/sources/shipLogic';
 
 const LAST_SHIP_KEY = 'ship_tracker_last';
@@ -45,14 +45,31 @@ export default function ShipsScreen() {
   const [source, setSource] = useState<{ event: ShipEvent; post: ShipPost | undefined } | null>(null);
 
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const load = useCallback(async () => {
-    const d = await loadShipData((done, total) => setProgress({ done, total }));
-    setProgress(null);
-    setData(d);
-    setNow(new Date());
+  const [updating, setUpdating] = useState(false);
+  const loadLast = useCallback(async () => {
     const last = await getSetting(LAST_SHIP_KEY);
     setSelected((cur) => cur ?? last ?? null);
   }, []);
+
+  /** Shows what was saved last time at once; reads the posts again only when new ones have come in. */
+  const load = useCallback(async (force = false) => {
+    await loadLast();
+    const saved = await loadSavedShipData();
+    if (saved) {
+      setData((cur) => cur ?? saved);
+      setNow(new Date());
+      if (!force && (await savedShipDataIsCurrent(saved))) return;
+    }
+    setUpdating(true);
+    try {
+      const d = await buildShipData((done, total) => setProgress({ done, total }));
+      setData(d);
+      setNow(new Date());
+    } finally {
+      setProgress(null);
+      setUpdating(false);
+    }
+  }, [loadLast]);
 
   // One read at a time: coming back to the page while it is still reading does not start another.
   const busy = useRef(false);
@@ -60,7 +77,7 @@ export default function ShipsScreen() {
     if (busy.current) return;
     busy.current = true;
     load()
-      .catch(() => { setProgress(null); setData((d) => d ?? { events: [], posts: new Map(), postCount: 0 }); })
+      .catch(() => { setProgress(null); setData((d) => d ?? { events: [], postCount: 0, builtAt: new Date().toISOString() }); })
       .finally(() => { busy.current = false; });
   }, [load]));
 
@@ -76,7 +93,7 @@ export default function ShipsScreen() {
       await checkAndSyncTelegram(true).catch(() => 0);
       if (!busy.current) {
         busy.current = true;
-        await load().finally(() => { busy.current = false; });
+        await load(true).finally(() => { busy.current = false; });
       }
     } finally {
       setRefreshing(false);
@@ -90,6 +107,11 @@ export default function ShipsScreen() {
     [data, ship]
   );
   const status = useMemo(() => (ship ? shipStatus(events, now) : null), [ship, events, now]);
+
+  const openSource = (event: ShipEvent) => {
+    setSource({ event, post: undefined });
+    loadShipPost(event.messageId).then((post) => setSource((cur) => (cur && cur.event === event ? { event, post: post ?? undefined } : cur)));
+  };
 
   const choose = (key: string) => {
     setSelected(key);
@@ -118,12 +140,12 @@ export default function ShipsScreen() {
         right={
           <Pressable
             onPress={refresh}
-            disabled={refreshing}
+            disabled={refreshing || updating}
             accessibilityRole="button"
             accessibilityLabel="Get new posts"
             style={[styles.roundBtn, { backgroundColor: c.well }]}
           >
-            {refreshing ? <ActivityIndicator size="small" color={c.sub} /> : <Ionicons name="refresh" size={18} color={c.text} />}
+            {refreshing || updating ? <ActivityIndicator size="small" color={c.sub} /> : <Ionicons name="refresh" size={18} color={c.text} />}
           </Pressable>
         }
       />
@@ -186,7 +208,7 @@ export default function ShipsScreen() {
                 now={now}
                 first={i === 0}
                 last={i === events.length - 1}
-                onPress={() => setSource({ event: e, post: data.posts.get(e.messageId) })}
+                onPress={() => openSource(e)}
               />
             ))}
           </View>
