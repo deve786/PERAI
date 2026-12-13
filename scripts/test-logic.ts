@@ -4,7 +4,7 @@
  *
  *   npm run test:logic
  */
-import { transferDeltas, transferEntries, withdrawalProblem } from '../src/expense/transferLogic';
+import { transferDeltas, transferEntries, transferProblem, withdrawalProblem } from '../src/expense/transferLogic';
 import { addNoteDate, parseDates, removeNoteDate, summariseDates, guessSource, readCategoryGuess, isBlankNote, noteCategories, notePreview, noteTitle, visibleNotes, type Note } from '../src/notesLogic';
 import { splitBalance, splitTotal, wasTotalFixed } from '../src/expense/splitLogic';
 import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
@@ -3008,6 +3008,24 @@ section('bills that repeat every few months');
   check('a yearly premium counts as a twelfth each month', monthlyEquivalent(12000, 12) === 1000 && monthlyEquivalent(3000, 6) === 500 && monthlyEquivalent(900, 1) === 900 && monthlyEquivalent(900, null) === 900);
   check('month names', ymLabel('2027-01') === 'Jan 2027' && ymLabel('2026-12') === 'Dec 2026');
   check('month choices start with this month', monthChoices('2026-12-13', 4).join() === '2026-12,2027-01,2027-02,2027-03');
+}
+
+section('transfer between accounts');
+{
+  const t = { id: 't', date: '2026-12-13', from_account_id: 'hdfc', to_account_id: 'sbi', amount: 5000, note: '', created_at: '2026-12-13T10:00:00Z', kind: 'transfer' as const };
+  const nm = (id: string) => (id === 'hdfc' ? { name: 'Salary', institution: 'HDFC Bank' } : { name: 'Savings', institution: 'SBI' });
+  const out = transferEntries([t], nm, 'hdfc')[0];
+  const inn = transferEntries([t], nm, 'sbi')[0];
+  const all = transferEntries([t], nm, null)[0];
+  check('the sending account shows money out, named for where it went', out.type === 'out' && out.title === 'Transfer to SBI' && out.category === 'Transfer');
+  check('the receiving account shows money in, named for where it came from', inn.type === 'in' && inn.title === 'Transfer from HDFC Bank');
+  check('all accounts shows one neutral row', all.neutral === true && transferEntries([t], nm, null).length === 1);
+  check('an unrelated account sees nothing', transferEntries([t], nm, 'other').length === 0);
+  check('both accounts are needed', transferProblem({ amount: 100, fromId: null, toId: 'a' }) !== null && transferProblem({ amount: 100, fromId: 'a', toId: null }) !== null);
+  check('not to the same account', transferProblem({ amount: 100, fromId: 'a', toId: 'a' }) === 'Pick two different accounts.');
+  check('an amount is needed', transferProblem({ amount: 0, fromId: 'a', toId: 'b' }) !== null);
+  check('two accounts and an amount is fine', transferProblem({ amount: 100, fromId: 'a', toId: 'b' }) === null);
+  check('what you own does not change', transferDeltas(5000).from + transferDeltas(5000).to === 0);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

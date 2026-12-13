@@ -47,13 +47,14 @@ async function defaultCashAccountId(): Promise<string> {
 }
 
 /**
- * Money moved between two of your own accounts. An ATM withdrawal takes it
+ * Money moved between two of your own accounts. A plain transfer moves it from one
+ * account to another (bank to bank, cash into a bank, and so on). An ATM withdrawal takes it
  * from a bank into a cash wallet; an SIP takes it from a bank into a fund,
  * raising the fund's value and its invested amount together. Either way the
  * total you own does not change.
  */
 export async function saveTransfer(input: {
-  kind: 'atm' | 'sip';
+  kind: 'atm' | 'sip' | 'transfer';
   fromAccountId: string;
   toAccountId: string;
   amount: number;

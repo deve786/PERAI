@@ -16,6 +16,7 @@ import { ordinal } from '@/expense/autoLogic';
 import { CATEGORY_COLORS } from '@/expense/db';
 import { AccountModal } from '@/components/AccountModal';
 import { AtmWithdrawModal } from '@/components/AtmWithdrawModal';
+import { TransferModal } from '@/components/TransferModal';
 import { fmtMoney } from '@/expense/stats';
 import { radius, useTheme } from '@/expense/theme';
 import { ListCard, PillButton, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
@@ -32,9 +33,10 @@ const PRESETS: { key: PresetMode; label: string }[] = [
 export default function NetWorthScreen() {
   const { c } = useTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ atm?: string }>();
+  const params = useLocalSearchParams<{ atm?: string; transfer?: string }>();
 
   const [atmOpen, setAtmOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [sips, setSips] = useState<Record<string, AutoEntry>>({});
   const [summary, setSummary] = useState<NetWorthSummary>({
@@ -89,7 +91,8 @@ export default function NetWorthScreen() {
   // Opened from the Money shortcuts: go straight to the withdrawal form.
   useEffect(() => {
     if (params.atm === '1') setAtmOpen(true);
-  }, [params.atm]);
+    if (params.transfer === '1') setTransferOpen(true);
+  }, [params.atm, params.transfer]);
 
   const selectPreset = (mode: PresetMode) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -429,6 +432,22 @@ export default function NetWorthScreen() {
                 <T size={13} sub>Bank → cash</T>
               </Pressable>
             ) : null}
+            {/* Money moved between two of your own accounts: bank to bank, cash into a bank. */}
+            {bankAccounts.length + cashAccounts.length > 1 ? (
+              <Pressable
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  setTransferOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Transfer money between your accounts"
+                style={({ pressed }) => [styles.addRow, { opacity: pressed ? 0.6 : 1, flexDirection: 'row', alignItems: 'center', gap: 8 }]}
+              >
+                <Ionicons name="swap-horizontal-outline" size={18} color={c.accent} />
+                <T size={14} weight="700" style={{ color: c.accent }}>Transfer money</T>
+                <T size={13} sub>Between accounts</T>
+              </Pressable>
+            ) : null}
             {addRow(bankAccounts.length > 0 ? '+ Add bank' : '+ Add your first bank account', 'bank')}
           </ListCard>
         </View>
@@ -513,6 +532,7 @@ export default function NetWorthScreen() {
       </ScrollView>
 
       <AtmWithdrawModal visible={atmOpen} onClose={() => setAtmOpen(false)} onSaved={loadData} />
+      <TransferModal visible={transferOpen} onClose={() => setTransferOpen(false)} onSaved={loadData} />
       <AccountModal
         visible={modalVisible}
         item={selectedAccount}

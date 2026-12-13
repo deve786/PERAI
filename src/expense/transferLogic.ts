@@ -9,8 +9,8 @@ export interface Transfer {
   amount: number;
   note: string;
   created_at: string;
-  /** 'atm' (a cash withdrawal) or 'sip' (an instalment into a fund). Older rows have none and are withdrawals. */
-  kind?: 'atm' | 'sip' | null;
+  /** 'atm' (a cash withdrawal), 'sip' (an instalment into a fund) or 'transfer' (between two of your accounts). Older rows have none and are withdrawals. */
+  kind?: 'atm' | 'sip' | 'transfer' | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -52,16 +52,17 @@ export function transferEntries(
     const fromLabel = (from.institution || '').trim() || from.name;
     const toLabel = (to.institution || '').trim() || to.name;
     const sip = t.kind === 'sip';
+    const plain = t.kind === 'transfer';
     const base = {
       date: t.date,
       amount: t.amount,
       netAmount: t.amount,
-      title: sip ? `SIP · ${toLabel}` : 'ATM withdrawal',
+      title: sip ? `SIP · ${toLabel}` : plain ? `Transfer to ${toLabel}` : 'ATM withdrawal',
       subtitle: t.note ? `${fromLabel} → ${toLabel} · ${t.note}` : `${fromLabel} → ${toLabel}`,
-      category: sip ? 'SIP' : 'ATM withdrawal',
-      categoryIcon: sip ? 'trending-up-outline' : 'cash-outline',
-      categoryColor: sip ? '#7159C4' : '#5B7F95',
-      method: sip ? 'SIP' : 'ATM',
+      category: sip ? 'SIP' : plain ? 'Transfer' : 'ATM withdrawal',
+      categoryIcon: sip ? 'trending-up-outline' : plain ? 'swap-horizontal-outline' : 'cash-outline',
+      categoryColor: sip ? '#7159C4' : plain ? '#2E7DB8' : '#5B7F95',
+      method: sip ? 'SIP' : plain ? 'Transfer' : 'ATM',
       updatedAt: t.created_at,
     };
     if (!accountId) {
@@ -69,8 +70,18 @@ export function transferEntries(
     } else if (accountId === t.from_account_id) {
       out.push({ ...base, id: `xfer-${t.id}`, type: 'out', accountId: t.from_account_id, accountName: fromLabel, accountInstitution: from.institution });
     } else if (accountId === t.to_account_id) {
-      out.push({ ...base, id: `xfer-${t.id}`, type: 'in', accountId: t.to_account_id, accountName: toLabel, accountInstitution: to.institution });
+      // The receiving account's statement names where the money came from.
+      out.push({ ...base, title: plain ? `Transfer from ${fromLabel}` : base.title, id: `xfer-${t.id}`, type: 'in', accountId: t.to_account_id, accountName: toLabel, accountInstitution: to.institution });
     }
   }
   return out;
+}
+
+/** Whether a transfer between two of your accounts can be saved, and if not, why. */
+export function transferProblem(input: { amount: number; fromId: string | null; toId: string | null }): string | null {
+  if (!input.fromId) return 'Pick the account the money comes from.';
+  if (!input.toId) return 'Pick the account it goes to.';
+  if (input.fromId === input.toId) return 'Pick two different accounts.';
+  if (!Number.isFinite(input.amount) || input.amount <= 0) return 'Enter how much to move.';
+  return null;
 }
