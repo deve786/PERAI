@@ -124,7 +124,40 @@ const NAME_STOP = new Set([
   'cancellation', 'extra', 'additional', 'special', 'route', 'round', 'onward', 'return', 'service', 'services', 'movement',
   'movements', 'sailings', 'trips', 'voyages', 'or', 'of', 'it', 'its', 'this', 'next', 'last', 'first', 'second', 'third',
   'am', 'pm', 'p', 'a', 'm', 'v', 'ms', 'mt', 'mv', 'msv', 'hsc', 'only', 'again', 'still', 'yet', 'please', 'kindly', 'note',
+  // What a port notice says about a vessel's work: never part of its name.
+  'alongside', 'cast', 'towed', 'tow', 'towing', 'towage', 'reg', 'regd', 'registration', 'registered', 'berth', 'berthing',
+  'jetty', 'wharf', 'quay', 'harbour', 'harbor', 'dock', 'docking', 'drydock', 'anchorage', 'roads', 'outer', 'inner', 'off',
+  'out', 'back', 'returned', 'returning', 'resumed', 'resume', 'resuming', 'commenced', 'commence', 'completed', 'complete',
+  'loading', 'loaded', 'unloading', 'unloaded', 'discharging', 'discharged', 'discharge', 'cleared', 'clearing', 'awaiting',
+  'waiting', 'proceeding', 'proceeds', 'proceeded', 'proceed', 'bound', 'enroute', 'underway', 'stranded', 'grounded',
+  'aground', 'sank', 'sunk', 'fire', 'incident', 'accident', 'breakdown', 'repair', 'repairs', 'repaired', 'stuck', 'held',
+  'detained', 'released', 'allowed', 'permitted', 'permission', 'approved', 'approval', 'handed', 'handing', 'taken', 'take',
+  'taking', 'took', 'sent', 'send', 'shifting', 'moved', 'moving', 'move', 'moves', 'stopped', 'stop', 'halted', 'suspended',
+  'resumption', 'passage', 'transit', 'crossing', 'crossed', 'entered', 'entering', 'exited', 'exit', 'enters', 'during',
+  'while', 'since', 'until', 'till', 'upto', 'about', 'around', 'near', 'nearby', 'beyond', 'outside', 'inside', 'under',
+  'over', 'upon', 'into', 'onto', 'against', 'between', 'among', 'when', 'where', 'then', 'than', 'but', 'if', 'so', 'we',
+  'you', 'they', 'he', 'she', 'our', 'your', 'their', 'all', 'any', 'some', 'many', 'few', 'both', 'each', 'every', 'other',
+  'others', 'vessels', 'ships', 'boats', 'boat', 'craft', 'crew', 'staff', 'office', 'officer', 'port', 'ports', 'island',
+  'islands', 'harbours', 'passengers', 'cargoes', 'oil', 'fuel', 'water', 'diesel',
 ]);
+
+/** Words that are never a ship's name, even as its first word ("HSC vessels will sail"). */
+const NOT_A_NAME = new Set([
+  'vessels', 'vessel', 'ships', 'ship', 'boats', 'boat', 'craft', 'services', 'service', 'operations', 'operation',
+  'schedule', 'schedules', 'passenger', 'passengers', 'cargo', 'crew', 'movement', 'movements', 'notice', 'notices',
+  'information', 'status', 'update', 'updates', 'the', 'all', 'and', 'for', 'will', 'from', 'to', 'at', 'on', 'in', 'of',
+  'is', 'are', 'was', 'were', 'has', 'have', 'been', 'being', 'that', 'this', 'these', 'those', 'with', 'without',
+  'hsc', 'msv', 'mv', 'mt', 'lct', 'ms', 'departure', 'arrival', 'departed', 'arrived', 'eta', 'etd', 'today', 'tomorrow', 'tonight', 'yesterday', 'sailing',
+  'sailings', 'trip', 'trips', 'voyage', 'voyages', 'timing', 'timings', 'time', 'times', 'date', 'dates', 'no', 'not',
+]);
+
+/** Spellings the channels use for the ships they name most, mapped to the ship's key. */
+const SHIP_ALIASES: Record<string, string> = {
+  'SKIPJACK': 'SKIP JACK', 'SKIP J': 'SKIP JACK', 'SKIPJ': 'SKIP JACK',
+  'CHERIYA PANI': 'CHERIYAPANI', 'CHERIAPANI': 'CHERIYAPANI', 'C PANI': 'CHERIYAPANI', 'CHERIYA': 'CHERIYAPANI',
+  'VALIYA PANI': 'VALIYAPANI', 'V PANI': 'VALIYAPANI', 'VALIAPANI': 'VALIYAPANI', 'VALIYA': 'VALIYAPANI',
+  'BLACKMARLIN': 'BLACK MARLIN', 'ARABIANSEA': 'ARABIAN SEA',
+};
 
 /** A ship's name is at most this many words ("Sagar Yuvaraj", "Lakshadweep Sea", "Savai Tokali"). */
 const MAX_NAME_WORDS = 3;
@@ -206,10 +239,19 @@ export function findShipMentions(text: string, known: string[] = []): ShipMentio
   while ((m = PREFIX.exec(text))) {
     const words = m[2].split(/\s+/);
     const kept: string[] = [];
+    // In a line that mixes capitals and small letters a name is written with capitals ("HSC vessels"
+    // is not a ship, "HSC Skipjack alongside" is HSC Skipjack). A line wholly in capitals, or wholly
+    // in small letters, gives no such hint.
+    const mixed = /[A-Z]/.test(text) && /[a-z]/.test(text.replace(/\b(?:[A-Z][a-z]*)/g, ''));
     for (let i = 0; i < words.length; i++) {
       const w = words[i].replace(/[^A-Za-z'\-]/g, '');
       const lower = w.toLowerCase();
-      // The first word is always the name ("MV Kavaratti" is a ship, though Kavaratti is also an island).
+      if (mixed && /^[a-z]/.test(w)) break;
+      // The first word is the name ("MV Kavaratti" is a ship, though Kavaratti is also an island) unless it is plainly not one.
+      const startsAlias = i === 0 && words.length > 1 && !!SHIP_ALIASES[shipKeyOf(`${w} ${words[1]}`)];
+      if (i === 0 && !startsAlias && (NOT_A_NAME.has(lower) || lower.replace(/'/g, '').length < 3 || /'(m|s|t|ll|re|ve|d)$/.test(lower))) break;
+      // An island is a ship's name only for a ship we know ("MV Kavaratti"); "HSC Kochi" is a stray word.
+      if (i === 0 && matchPort(lower) && !known.includes(shipKeyOf(w)) && !seedShipKeys().includes(shipKeyOf(w))) break;
       if (i > 0 && (NAME_STOP.has(lower) || matchPort(lower))) break;
       if (!w) break;
       kept.push(w);
@@ -224,6 +266,8 @@ export function findShipMentions(text: string, known: string[] = []): ShipMentio
       kept.splice(n);
       key = knownStart;
     }
+    const alias = SHIP_ALIASES[key];
+    if (alias) key = alias;
     if (!key || key.length < 3) continue;
     const start = m.index + m[0].indexOf(m[1]);
     out.push({ key, name: `${prefixOf(m[1])} ${titleCase(kept.join(' '))}`, index: start, end: m.index + m[0].length });
@@ -260,7 +304,7 @@ export function findShipMentions(text: string, known: string[] = []): ShipMentio
 export const KNOWN_SHIPS: string[] = [
   'HSC Cheriyapani', 'HSC Valiyapani', 'HSC Parali', 'HSC Black Marlin', 'HSC Skip Jack', 'HSC Bitra',
   'MV Arabian Sea', 'MV Lagoons', 'MV Corals', 'MV Lakshadweep Sea', 'MV Amindivi', 'MV Minicoy',
-  'MV Kavaratti', 'MV Bharat Seema', 'MV Elikalpeni', 'MV Sagar Samraj', 'MV Sagar Yuvaraj', 'MT Thilaakkam',
+  'MV Kavaratti', 'MV Bharat Seema', 'MV Elikalpeni', 'MV Sagar Samraj', 'MV Sagar Yuvaraj', 'MT Thilaakkam', 'MSV Savai Tokali',
 ];
 
 // ---------------------------------------------------------------- times
@@ -380,9 +424,9 @@ export function parseShipTime(phrase: string, posted: Date): { at: Date; timeKno
 
 const VERBS: { kind: ShipEventKind; re: RegExp }[] = [
   { kind: 'etd', re: /\b(etd|will (?:depart|sail|leave)|departs|departing|departure|sails|sailing from|leaving)\b/gi },
-  { kind: 'departed', re: /\b(departed|deptd|dept\.?|sailed|left|sailed out)\b/gi },
+  { kind: 'departed', re: /\b(departed|deptd|dept\.?|sailed|left|sailed out|cast(?:ed)? off|slipped)\b/gi },
   { kind: 'eta', re: /\b(eta|arrival|expected (?:at|in|to reach)|arriving(?: at| in)?|will (?:arrive|reach)(?: at| in)?)\b/gi },
-  { kind: 'arrived', re: /\b(arrived|arrd|reached|berthed|anchored)\b/gi },
+  { kind: 'arrived', re: /\b(arrived|arrd|reached|berthed|anchored|alongside)\b/gi },
   { kind: 'at', re: /\b(operations? (?:at|in)|is at|now at|at anchorage)\b/gi },
 ];
 
@@ -501,14 +545,25 @@ export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent
 export function groupShipKeys(keys: string[], seeds: string[] = []): Map<string, string> {
   const counts = new Map<string, number>();
   for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
-  const ordered = [...counts.keys()].sort((a, b) => (counts.get(b)! - counts.get(a)!) || b.length - a.length);
+  // The ships we know come first, so a misspelling joins the right spelling, not the commoner one.
+  const seedList = seeds.filter((k) => !counts.has(k));
+  const ordered = [
+    ...seeds.filter((k) => counts.has(k)).sort(),
+    ...[...counts.keys()].filter((k) => !seeds.includes(k)).sort((a, b) => (counts.get(b)! - counts.get(a)!) || b.length - a.length),
+  ];
   const leader = new Map<string, string>();
+  const roster: string[] = [...seedList];
+  const compact = (k: string) => k.replace(/ /g, '');
+  const sameShip = (k: string, l: string) => {
+    const a = compact(k);
+    const b = compact(l);
+    const limit = Math.min(a.length, b.length) >= 8 ? 2 : Math.min(a.length, b.length) >= 5 ? 1 : 0;
+    return editDistance(a, b) <= limit;
+  };
   for (const k of ordered) {
-    const same = [...new Set(leader.values())].find((l) => {
-      const limit = Math.min(k.length, l.length) >= 8 ? 2 : Math.min(k.length, l.length) >= 5 ? 1 : 0;
-      return editDistance(k, l) <= limit;
-    });
+    const same = roster.find((l) => sameShip(k, l));
     leader.set(k, same ?? k);
+    if (!same) roster.push(k);
   }
   // "LAKSHADWEEP SEA REVISED" is "LAKSHADWEEP SEA": a name that is another name with words added
   // joins the shorter one, when that one is a known ship or is mentioned at least as often.
@@ -636,7 +691,7 @@ export function summariseShips(events: ShipEvent[], now: Date): ShipSummary[] {
     // The most used spelling, preferring one with its prefix.
     const name = [...names.entries()].sort((a, b) => (Number(/^(MV|MT|MSV|HSC|LCT) /.test(b[0])) - Number(/^(MV|MT|MSV|HSC|LCT) /.test(a[0]))) || b[1] - a[1])[0][0];
     const seed = KNOWN_SHIPS.find((n) => shipKeyOf(n.replace(/^(MV|MT|MSV|HSC|LCT) /, '')) === key);
-    out.push({ key, name: /^(MV|MT|MSV|HSC|LCT) /.test(name) ? name : seed ?? name, status: shipStatus(list, now), reports: new Set(list.map((e) => e.messageId)).size });
+    out.push({ key, name: seed ?? (/^(MV|MT|MSV|HSC|LCT) /.test(name) ? name : name), status: shipStatus(list, now), reports: new Set(list.map((e) => e.messageId)).size });
   }
   return out.sort((a, b) => (b.status.lastReport ?? '').localeCompare(a.status.lastReport ?? ''));
 }

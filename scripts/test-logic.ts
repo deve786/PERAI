@@ -3081,6 +3081,11 @@ section('ship tracker');
   check('a longer spelling folds into the ship', groupShipKeys(['SAVAI TOKALI', 'SAVAI TOKALI', 'SAVAI TOKALI EXPRESS']).get('SAVAI TOKALI EXPRESS') === 'SAVAI TOKALI');
   check('a known ship takes its longer spellings', groupShipKeys(['LAKSHADWEEP SEA BHARAT', 'LAKSHADWEEP SEA BHARAT', 'LAKSHADWEEP SEA'], ['LAKSHADWEEP SEA']).get('LAKSHADWEEP SEA BHARAT') === 'LAKSHADWEEP SEA');
   check('ships sharing a first word are not folded together', groupShipKeys(['SAGAR', 'SAGAR', 'SAGAR SAMRAJ', 'SAGAR YUVARAJ'], ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']).get('SAGAR YUVARAJ') === 'SAGAR YUVARAJ');
+  check('a lower-case word after the prefix is not a name', names('HSC vessels will sail from Kochi') === '' && names('HSC Skipjack alongside at Kavaratti') === 'HSC Skipjack');
+  check('work words are not part of a name', names('MT Kalpitti towed to Kochi') === 'MT Kalpitti' && names('MSV Jpv Star Reg departed Beypore') === 'MSV Jpv Star');
+  check('spelled other ways, it is one ship', ['HSC Cheriya Pani Cast off', 'HSC Cheriyapani'].map((t) => findShipMentions(t)[0]?.key).join() === 'CHERIYAPANI,CHERIYAPANI' && findShipMentions('HSC V Pani departed Amini')[0]?.key === 'VALIYAPANI' && findShipMentions('HSC Skip J arrived Bitra')[0]?.key === 'SKIP JACK');
+  check('a known ship is the leader of its misspellings', groupShipKeys(['THILAAKAM', 'THILAAKAM', 'THILAAKKAM'], ['THILAAKKAM']).get('THILAAKAM') === 'THILAAKKAM');
+  check('spaces do not make another ship', groupShipKeys(['SAVAITOKLI', 'SAVAITOKLI'], ['SAVAI TOKALI']).get('SAVAITOKLI') === 'SAVAI TOKALI');
   check('a known ship without its prefix', names('Thilakkam departed Kochi', ['THILAAKKKAM']) === 'Thilakkam');
 
   const post = (id: string, text: string, at: Date) => ({ id, text, postedAt: at.toISOString(), channel: 'lakport' });
@@ -3094,6 +3099,7 @@ section('ship tracker');
   check('due early morning, posted late at night', readShipEvents(post('n', 'MV Corals ETA Agatti 0600 hrs', new Date(2026, 11, 1, 22, 0)))[0]?.at === new Date(2026, 11, 2, 6, 0).toISOString());
   check('a time given with its day is kept as it is', readShipEvents(post('o', 'MV Corals ETA Agatti today 0600 hrs', new Date(2026, 11, 1, 22, 0)))[0]?.at === new Date(2026, 11, 1, 6, 0).toISOString());
   check('Departure and Arrival are movements', ev('MV Corals Departure Kochi 2100 hrs') === 'etd:Kochi@1/12 21:00' && ev('MSV Savai Tokali Arrival Androth 0700 hrs').startsWith('eta:Androth'));
+  check('cast off and alongside are movements', ev('HSC Cheriyapani cast off Kavaratti 0700 hrs') === 'departed:Kavaratti@1/12 07:00' && ev('HSC Skipjack alongside Kavaratti 0800 hrs') === 'arrived:Kavaratti@1/12 08:00');
   check('arrived', ev('MV Lakshadweep Sea arrived Kavaratti 1015 hrs') === 'arrived:Kavaratti@1/12 10:15');
   check('the ship carries over to the next line', ev('MV Corals\nArrived Agatti 0800 hrs\nDeparted Agatti 1100 hrs') === 'arrived:Agatti@1/12 08:00 ; departed:Agatti@1/12 11:00');
   check('no ship, no movement', ev('Departed Kochi 2130 hrs') === '');
@@ -3125,10 +3131,11 @@ section('ship tracker');
   check('a report that it arrived is not a guess', arrived.state === 'in-port' && !arrived.assumed && arrived.port === 'Minicoy');
   check('old reports go quiet', shipStatus(thil, new Date(2026, 11, 30)).state === 'no-recent');
   const list = summariseShips(all, new Date(2026, 11, 2, 9));
-  check('every ship is listed, the name with its prefix', list.length === 2 && list.some((s) => s.name === 'MT Thilaakkkam'));
+  check('every ship is listed, the name with its prefix', list.length === 2 && list.some((s) => s.name === 'MT Thilaakkam'));
   check('a ship the channels name without its prefix', buildShipEvents([post('e', 'Cheriyapani ETD Kochi 1000 hrs ETA Kavaratti 1600 hrs', posted)]).map((e) => e.kind + ':' + e.port).join() === 'etd:Kochi,eta:Kavaratti');
   check('it is listed with its prefix', summariseShips(buildShipEvents([post('e', 'Cheriyapani ETD Kochi 1000 hrs', posted)]), posted)[0]?.name === 'HSC Cheriyapani');
   check('two ships sharing a first word stay apart', names('Sagar Yuvaraj departed Kochi', ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']) === 'Sagar Yuvaraj');
+  check('a known ship is listed under its known name', summariseShips(buildShipEvents([post('q', 'MV Sagar Yuvraj arrived Kavaratti 0900 hrs', posted)]), posted)[0]?.name === 'MV Sagar Yuvaraj');
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }
 
