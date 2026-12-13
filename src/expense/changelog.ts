@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.55.0',
+    build: 210,
+    type: 'ota',
+    date: '2026-12-13',
+    time: '07:55 AM',
+    highlights: [
+      'Recurring bills: repeat every few months or yearly, change the schedule later',
+    ],
+  },
+  {
     version: '1.54.0',
     build: 209,
     type: 'ota',
