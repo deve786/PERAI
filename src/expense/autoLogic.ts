@@ -111,3 +111,74 @@ export function autoProblem(o: {
   if (o.kind === 'sip' && !o.hasBank) return 'Pick the bank it is paid from.';
   return null;
 }
+
+// ---------------------------------------------------------------- bills that repeat every N months
+
+/** Whole months from one "YYYY-MM" to another (negative when `to` is earlier). */
+export function monthsBetween(fromYm: string, toYm: string): number {
+  const [fy, fm] = fromYm.split('-').map(Number);
+  const [ty, tm] = toYm.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm);
+}
+
+/**
+ * Is a bill that repeats every `every` months due in this month? It is due in its first
+ * month (the anchor) and every `every` months after, never before. Monthly (1) is due in
+ * every month from the anchor on.
+ */
+export function isDueMonth(ym: string, anchorYm: string, every: number): boolean {
+  const gap = Math.max(1, Math.round(every));
+  const d = monthsBetween(anchorYm, ym);
+  return d >= 0 && d % gap === 0;
+}
+
+/**
+ * The next date a repeating bill falls on, today included. With no plan (older bills) it is
+ * monthly: this month's day if it has not passed, else next month's.
+ */
+export function nextBillDate(o: { day: number; today: string; every?: number | null; anchorYm?: string | null }): string {
+  const every = Math.max(1, Math.round(o.every ?? 1));
+  const todayYm = o.today.slice(0, 7);
+  const todayDay = Number(o.today.slice(8, 10));
+  let ym = o.anchorYm && o.anchorYm > todayYm ? o.anchorYm : todayYm;
+  for (let i = 0; i < 400; i++) {
+    const due = o.anchorYm ? isDueMonth(ym, o.anchorYm, every) : true;
+    if (due && (ym > todayYm || dayInMonth(o.day, ym) >= todayDay)) return dateInMonth(o.day, ym);
+    ym = monthAfter(ym);
+  }
+  return dateInMonth(o.day, ym);
+}
+
+/** "Every month", "Every 3 months", "Every year", "Every 18 months". */
+export function everyLabel(every: number | null | undefined): string {
+  const n = Math.max(1, Math.round(every ?? 1));
+  if (n === 1) return 'Every month';
+  if (n === 12) return 'Every year';
+  if (n % 12 === 0) return `Every ${n / 12} years`;
+  return `Every ${n} months`;
+}
+
+/** What a bill costs per month on average, for monthly totals: a ₹12,000 yearly premium is ₹1,000. */
+export function monthlyEquivalent(amount: number, every: number | null | undefined): number {
+  const n = Math.max(1, Math.round(every ?? 1));
+  return Math.round((amount / n) * 100) / 100;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2027-01" → "Jan 2027". */
+export function ymLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return `${MONTH_NAMES[m - 1] ?? ym} ${y}`;
+}
+
+/** The next `count` months from today's, as "YYYY-MM", for choosing a first or next payment month. */
+export function monthChoices(today: string, count = 13): string[] {
+  const out: string[] = [];
+  let ym = today.slice(0, 7);
+  for (let i = 0; i < count; i++) {
+    out.push(ym);
+    ym = monthAfter(ym);
+  }
+  return out;
+}

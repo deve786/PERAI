@@ -2,7 +2,8 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { todayStr } from '@/expense/dates';
+import { daysBetween, todayStr } from '@/expense/dates';
+import { nextBillDate } from '@/expense/autoLogic';
 import { fmtMoney, sum } from '@/expense/stats';
 import { saveExpense, type Recurring } from '@/expense/db';
 import { radius, useTheme } from '@/expense/theme';
@@ -31,35 +32,12 @@ export function UpcomingBills({ recurring, onBillPaid }: Props) {
   const today = todayStr();
 
   const scheduled = useMemo(() => {
-    const year = Number(today.slice(0, 4));
-    const monthIndex = Number(today.slice(5, 7)) - 1; // 0-based
-    const dayNow = Number(today.slice(8, 10));
-
-    const daysInCurrentMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const daysInNextMonth = new Date(year, monthIndex + 2, 0).getDate();
-
     const items: BillScheduleItem[] = [];
 
     for (const r of recurring) {
-      let targetYear = year;
-      let targetMonth0 = monthIndex;
-      let targetDay = Math.min(r.day, daysInCurrentMonth);
-
-      let dueIn = targetDay - dayNow;
-      if (dueIn < 0) {
-        // Roll to next month
-        targetMonth0 = monthIndex + 1;
-        if (targetMonth0 > 11) {
-          targetMonth0 = 0;
-          targetYear += 1;
-        }
-        targetDay = Math.min(r.day, daysInNextMonth);
-        dueIn = (daysInCurrentMonth - dayNow) + targetDay;
-      }
-
-      const mm = String(targetMonth0 + 1).padStart(2, '0');
-      const dd = String(targetDay).padStart(2, '0');
-      const dueDateStr = `${targetYear}-${mm}-${dd}`;
+      // The next payment by the bill's own schedule: monthly, or every few months or yearly.
+      const dueDateStr = nextBillDate({ day: r.day, today, every: r.every_months, anchorYm: r.anchor_ym });
+      const dueIn = daysBetween(today, dueDateStr) - 1;
 
       items.push({
         id: r.id,

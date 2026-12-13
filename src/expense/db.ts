@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 import { linkId } from './tripSpending';
 import { nextYm, todayStr, ymKey } from './dates';
+import { isDueMonth } from './autoLogic';
 
 export type Category = { id: string; name: string; icon: string; color: string; monthly_budget: number | null };
 export type TaggedUser = { id: string; name: string };
@@ -71,7 +72,14 @@ export type Recurring = {
   day: number;
   last_ym: string;
   cat_name?: string;
+  /** Repeats every this many months (1 = monthly). Absent on bills made before schedules; those are monthly. */
+  every_months?: number | null;
+  /** The first month it falls due; later due months are every `every_months` after it. */
+  anchor_ym?: string | null;
 };
+
+const RECURRING_PLAN_SQL =
+  'CREATE TABLE IF NOT EXISTS recurring_plan (recurring_id TEXT PRIMARY KEY NOT NULL, every_months INTEGER NOT NULL, anchor_ym TEXT NOT NULL)';
 
 export type Income = {
   id: string;
@@ -572,15 +580,28 @@ async function generateRecurring(db: SQLite.SQLiteDatabase) {
       (b) => [b.recurring_id, b.account_id]
     )
   );
+  // How often each bill repeats (every few months). Bills with no row are monthly, as before.
+  await db.execAsync(RECURRING_PLAN_SQL);
+  const plans = new Map(
+    (await db.getAllAsync<{ recurring_id: string; every_months: number; anchor_ym: string }>('SELECT recurring_id, every_months, anchor_ym FROM recurring_plan')).map(
+      (p) => [p.recurring_id, p]
+    )
+  );
   const today = todayStr();
   const currentYm = ymKey(today);
   const dayNow = Number(today.slice(8, 10));
   const list = await db.getAllAsync<Recurring>("SELECT * FROM recurring WHERE last_ym != ? AND deleted = 0", currentYm);
   for (const r of list) {
     let ym = r.last_ym ? nextYm(r.last_ym) : currentYm;
-    let iterations = 0;
-    while (ym <= currentYm && iterations < 12) {
-      iterations++;
+    const plan = plans.get(r.id);
+    // Up to 12 payments are caught up at once; months a bill is not due in are just passed over.
+    let posted = 0;
+    let guard = 0;
+    while (ym <= currentYm && posted < 12 && guard++ < 240) {
+      if (plan && !isDueMonth(ym, plan.anchor_ym, plan.every_months)) {
+        ym = nextYm(ym);
+        continue;
+      }
       const [yearStr, monthStr] = ym.split('-');
       const daysInTargetMonth = new Date(Number(yearStr), Number(monthStr), 0).getDate();
       const day = Math.min(r.day, daysInTargetMonth);
@@ -598,6 +619,7 @@ async function generateRecurring(db: SQLite.SQLiteDatabase) {
           await adjustAccountBalance(bankId, -r.amount);
         }
         await db.runAsync('UPDATE recurring SET last_ym = ?, updated_at = ?, dirty = 1 WHERE id = ?', ym, nowIso(), r.id);
+        posted++;
       } else {
         break;
       }
@@ -1197,12 +1219,20 @@ export async function deleteIncome(id: string) {
 // ---------- Recurring ----------
 export async function listRecurring() {
   const db = await getDb();
+  await db.execAsync(RECURRING_PLAN_SQL);
   return db.getAllAsync<Recurring>(
-    `SELECT r.*, COALESCE(c.name, 'Other') AS cat_name FROM recurring r LEFT JOIN categories c ON c.id = r.category_id
+    `SELECT r.*, COALESCE(c.name, 'Other') AS cat_name, p.every_months AS every_months, p.anchor_ym AS anchor_ym
+     FROM recurring r
+     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN recurring_plan p ON p.recurring_id = r.id
      WHERE r.deleted = 0 ORDER BY r.day`
   );
 }
-export async function addRecurring(r: Omit<Recurring, 'id' | 'last_ym' | 'cat_name'>, bankId: string | null = null) {
+export async function addRecurring(
+  r: Omit<Recurring, 'id' | 'last_ym' | 'cat_name' | 'every_months' | 'anchor_ym'>,
+  bankId: string | null = null,
+  plan: { every: number; anchorYm: string } | null = null
+) {
   const db = await getDb();
   const id = uuid();
   await db.runAsync(
@@ -1211,6 +1241,39 @@ export async function addRecurring(r: Omit<Recurring, 'id' | 'last_ym' | 'cat_na
   );
   // The bank is set before the first run, so the first instalment already comes out of it.
   if (bankId) await setRecurringBank(id, bankId);
+  // The schedule is set before the first run, so the first payment is only added in a month it is due.
+  if (plan) await setRecurringPlan(id, plan.every, plan.anchorYm);
+  await generateRecurring(db);
+}
+
+/** How often a bill repeats and its first (or next) due month. Kept on this phone, like the bank. */
+export async function setRecurringPlan(recurringId: string, every: number, anchorYm: string) {
+  const db = await getDb();
+  await db.execAsync(RECURRING_PLAN_SQL);
+  const n = Math.max(1, Math.round(every));
+  await db.runAsync(
+    'INSERT INTO recurring_plan (recurring_id, every_months, anchor_ym) VALUES (?, ?, ?) ON CONFLICT(recurring_id) DO UPDATE SET every_months = excluded.every_months, anchor_ym = excluded.anchor_ym',
+    recurringId, n, anchorYm
+  );
+}
+
+/**
+ * Change a bill: its amount, day, title, bank and how often it repeats. A premium that goes from
+ * monthly to yearly (or back) is one call: every, plus the month the next payment is due. Payments
+ * already added stay as they are; only what is added from now on follows the new schedule.
+ */
+export async function updateRecurring(
+  id: string,
+  change: { amount: number; day: number; note: string; every: number; nextYm: string; bankId: string | null }
+) {
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE recurring SET amount = ?, day = ?, note = ?, updated_at = ?, dirty = 1 WHERE id = ?',
+    change.amount, change.day, change.note, nowIso(), id
+  );
+  await setRecurringBank(id, change.bankId);
+  await setRecurringPlan(id, change.every, change.nextYm);
+  // If the new schedule makes this month due, it is added now.
   await generateRecurring(db);
 }
 /** Choose (or clear) the bank a recurring bill is paid from. */

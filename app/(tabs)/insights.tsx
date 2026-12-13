@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import { monthlyEquivalent } from '@/expense/autoLogic';
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -310,7 +311,8 @@ export default function Insights() {
     [spendSeries, incomeSeries]
   );
 
-  const monthlyCommitment = sum(recurring);
+  // A yearly premium counts as a twelfth of itself each month, a 6-monthly one as a sixth.
+  const monthlyCommitment = recurring.reduce((total, r) => total + monthlyEquivalent(r.amount, r.every_months), 0);
   const spendDelta = prevSpent > 0 ? ((spent - prevSpent) / prevSpent) * 100 : null;
   const savingsRate = earned > 0 ? net / earned : null;
   const budgetUsed = budget > 0 ? spent / budget : null;

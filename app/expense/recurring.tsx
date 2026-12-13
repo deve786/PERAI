@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { RecurringIncomePanel } from '@/components/RecurringIncomePanel';
+import { RecurrencePicker } from '@/components/RecurrencePicker';
+import { RecurringEditModal } from '@/components/RecurringEditModal';
+import { everyLabel, nextBillDate } from '@/expense/autoLogic';
+import { prettyDate, todayStr } from '@/expense/dates';
 import { Ionicons } from '@expo/vector-icons';
 import { METHODS, addRecurring, deleteRecurring, listCategories, listRecurring, listRecurringBanks, type Category, type Recurring } from '@/expense/db';
 import { listAccounts, type AccountItem } from '@/expense/accountsDb';
@@ -49,6 +53,10 @@ export default function RecurringScreen() {
   const [bankOf, setBankOf] = useState<Record<string, string>>({});
   // The bank a new bill comes out of; null means none, so no balance changes.
   const [bankId, setBankId] = useState<string | null>(null);
+  // How often a new bill repeats, and the month its first payment falls in.
+  const [every, setEvery] = useState(1);
+  const [anchorYm, setAnchorYm] = useState(todayStr().slice(0, 7));
+  const [editing, setEditing] = useState<Recurring | null>(null);
 
   const load = useCallback(async () => {
     setList(await listRecurring());
@@ -71,8 +79,8 @@ export default function RecurringScreen() {
 
   async function add() {
     if (!valid || catId === null) return;
-    await addRecurring({ amount: amt, category_id: catId, note: note.trim(), method, day: d }, method === 'Cash' ? null : bankId);
-    setAmount(''); setNote(''); setDay('1');
+    await addRecurring({ amount: amt, category_id: catId, note: note.trim(), method, day: d }, method === 'Cash' ? null : bankId, { every, anchorYm });
+    setAmount(''); setNote(''); setDay('1'); setEvery(1); setAnchorYm(todayStr().slice(0, 7));
     load();
   }
 
@@ -112,10 +120,21 @@ export default function RecurringScreen() {
                     borderBottomWidth: i === list.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: c.line,
                   }}
                 >
-                  <View style={{ flex: 1 }}>
+                  {/* Tap a bill to change it: its amount, bank, or how often it repeats. */}
+                  <Pressable
+                    onPress={() => setEditing(r)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Change ${r.note || r.cat_name}`}
+                    style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}
+                  >
                     <T size={16} weight="700" numberOfLines={1}>{r.note || r.cat_name}</T>
-                    <T size={13} sub style={{ marginTop: 1 }}>{r.cat_name} · day {r.day} · {r.method}{bankOf[r.id] ? ` · from ${bankName(banks.find((b) => b.id === bankOf[r.id]))}` : ''}</T>
-                  </View>
+                    <T size={13} sub style={{ marginTop: 1 }}>
+                      {everyLabel(r.every_months)} · day {r.day} · {r.method}{bankOf[r.id] ? ` · from ${bankName(banks.find((b) => b.id === bankOf[r.id]))}` : ''}
+                    </T>
+                    <T size={13} style={{ marginTop: 1, color: c.accent }}>
+                      Next: {prettyDate(nextBillDate({ day: r.day, today: todayStr(), every: r.every_months, anchorYm: r.anchor_ym }))}
+                    </T>
+                  </Pressable>
                   <Money value={r.amount} size={15} weight="600" />
                   <Pressable
                     hitSlop={12}
@@ -129,7 +148,7 @@ export default function RecurringScreen() {
                 </Row>
               ))}
             </ListCard>
-            <T size={13} sub style={{ marginTop: 8 }}>Added automatically each month when you open the app.</T>
+            <T size={13} sub style={{ marginTop: 8 }}>Added automatically on the due day when you open the app. Tap a bill to change how often it repeats.</T>
           </View>
         )}
 
@@ -185,7 +204,9 @@ export default function RecurringScreen() {
             </Row>
           </Row>
 
-          <Label>Category</Label>
+          <RecurrencePicker every={every} onEvery={setEvery} anchorYm={anchorYm} onAnchor={setAnchorYm} day={isNaN(d) ? 1 : d} today={todayStr()} nextLabel="First payment month" />
+
+          <Label style={{ marginTop: 18 }}>Category</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
             {cats.map((k) => <Chip key={k.id} label={k.name} color={k.color} active={catId === k.id} onPress={() => setCatId(k.id)} />)}
           </View>
@@ -210,6 +231,14 @@ export default function RecurringScreen() {
         </Card>
         </>}
       </ScrollView>
+      <RecurringEditModal
+        visible={editing !== null}
+        bill={editing}
+        banks={banks}
+        onClose={() => setEditing(null)}
+        onSaved={load}
+        onDelete={(b) => setToRemove(b)}
+      />
       <ConfirmDialog
         visible={toRemove !== null}
         title="Stop repeating this?"

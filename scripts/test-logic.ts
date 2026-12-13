@@ -11,7 +11,7 @@ import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
 import { buildPush, contains as serverContains, matchPost, parsePosts, type Keyword as ServerKeyword } from '../supabase/functions/telegram-keyword-push/index';
 import { matchShopRule, shopFor, suggestRuleText } from '../src/expense/shopRulesLogic';
-import { autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
+import { everyLabel, isDueMonth, monthChoices, monthlyEquivalent, monthsBetween, nextBillDate, ymLabel, autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
@@ -2988,6 +2988,26 @@ section('health records as an Ask source');
   check('a record is cited by its reference id', renderHealthRecord(records[0], 'H3').startsWith('[H3] Visit on'));
   check('kinds are read from the question', kindsAsked('my blood test report').has('lab') && kindsAsked('is my bp ok').has('vital'));
   check('parts that are missing are skipped when joining', joinParts(['a', null, '', false, 'b']) === 'a · b');
+}
+
+section('bills that repeat every few months');
+{
+  check('months between, either way', monthsBetween('2026-01', '2026-07') === 6 && monthsBetween('2026-11', '2027-02') === 3 && monthsBetween('2026-05', '2026-02') === -3);
+  check('a 6-monthly bill is due in its first month and every 6 after', isDueMonth('2026-07', '2026-07', 6) && isDueMonth('2027-01', '2026-07', 6) && isDueMonth('2027-07', '2026-07', 6));
+  check('and not in between', !isDueMonth('2026-08', '2026-07', 6) && !isDueMonth('2026-12', '2026-07', 6));
+  check('never before its first month', !isDueMonth('2026-01', '2026-07', 6) && !isDueMonth('2026-06', '2026-07', 1));
+  check('monthly is due every month from the start', isDueMonth('2026-07', '2026-07', 1) && isDueMonth('2027-03', '2026-07', 1));
+  check('a yearly bill', isDueMonth('2027-12', '2026-12', 12) && !isDueMonth('2027-06', '2026-12', 12));
+  check('next date, monthly with no plan', nextBillDate({ day: 20, today: '2026-12-13' }) === '2026-12-20' && nextBillDate({ day: 5, today: '2026-12-13' }) === '2027-01-05');
+  check('next date, every 6 months from July: the January after', nextBillDate({ day: 15, today: '2026-12-13', every: 6, anchorYm: '2026-07' }) === '2027-01-15');
+  check('next date counts today as still due', nextBillDate({ day: 13, today: '2026-12-13', every: 12, anchorYm: '2026-12' }) === '2026-12-13');
+  check('next date after this year\'s payment day has passed', nextBillDate({ day: 5, today: '2026-12-13', every: 12, anchorYm: '2026-12' }) === '2027-12-05');
+  check('a first month still ahead', nextBillDate({ day: 10, today: '2026-12-13', every: 3, anchorYm: '2027-03' }) === '2027-03-10');
+  check('a day 31 lands on the last day of a short month', nextBillDate({ day: 31, today: '2027-01-02', every: 1, anchorYm: '2027-01' }) === '2027-01-31' && nextBillDate({ day: 31, today: '2027-02-01', every: 1, anchorYm: '2027-01' }) === '2027-02-28');
+  check('labels', everyLabel(1) === 'Every month' && everyLabel(3) === 'Every 3 months' && everyLabel(12) === 'Every year' && everyLabel(24) === 'Every 2 years' && everyLabel(18) === 'Every 18 months' && everyLabel(null) === 'Every month');
+  check('a yearly premium counts as a twelfth each month', monthlyEquivalent(12000, 12) === 1000 && monthlyEquivalent(3000, 6) === 500 && monthlyEquivalent(900, 1) === 900 && monthlyEquivalent(900, null) === 900);
+  check('month names', ymLabel('2027-01') === 'Jan 2027' && ymLabel('2026-12') === 'Dec 2026');
+  check('month choices start with this month', monthChoices('2026-12-13', 4).join() === '2026-12,2027-01,2027-02,2027-03');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
