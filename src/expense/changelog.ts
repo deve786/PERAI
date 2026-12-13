@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.59.1',
+    build: 220,
+    type: 'ota',
+    date: '2026-12-13',
+    time: '12:23 PM',
+    highlights: [
+      'Money tab: upcoming bills only open when a bill is due within 5 days; otherwise folded',
+    ],
+  },
+  {
     version: '1.59.0',
     build: 219,
     type: 'ota',
