@@ -8,6 +8,7 @@ import { syncAllActiveTelegramChannels } from './telegram';
 import { getTelegramAutoSyncInterval } from '@/settings';
 import { getSetting } from '@/db/queries';
 import { syncSourcesNow } from './sync';
+import { processNewShipPosts } from './shipTracker';
 
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let lastSyncTime = 0;
@@ -64,6 +65,12 @@ export async function checkAndSyncTelegram(force = false): Promise<number> {
 
     if (newMessagesTotal > 0) {
       void syncSourcesNow();
+    }
+
+    // Read the new posts for ship movements now, once, so the Ship tracker page opens ready.
+    // A failure here must never affect the sync itself.
+    if (newMessagesTotal > 0) {
+      void processNewShipPosts({ maxPosts: 400 }).catch((e) => console.warn('[telegram-auto-sync] Ship reading failed:', e));
     }
 
     notifyListeners(outcome);

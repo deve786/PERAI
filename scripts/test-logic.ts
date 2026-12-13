@@ -17,7 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
-import { buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
+import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
   guessDateRange,
   selectRelevantMemories,
@@ -3147,6 +3147,43 @@ section('ship tracker');
   check('cargo vessels spelled many ways are one', ['MSV.AL-BADRIYA 2 DEPT FROM BITRA TO CHETLATH AT 0700', 'MSV ALBADRIYA 2 MNG443 DEPARTED FROM MNG TO MCY AT 0730 HRS', 'MSV.BADARIYA-2 VSL DEPARTED FROM KDT'].map((t) => real(t)).join('|') === 'AL BADRIYA|AL BADRIYA|AL BADRIYA');
   check('Shree before a name is dropped', real('MSV Sree Murugan Thunai departed from Kalpeni to Beypore') === 'MURUGAN THUNAI' && real('*MSV SHREE MURUGANTHUNAI* DEPARTED BEYPORE 1315') === 'MURUGAN THUNAI');
   check('registration letters are not part of a name', names('MSV.MARINE LINE CLR - 196 departed Kochi') === 'MSV Marine Line' && names('MSV Salamath CLR-154 deptd from KDT') === 'MSV Salamath');
+  // The user's corrections.
+  {
+    const ev = (key: string, name: string, kind: 'departed' | 'arrived', port: string, at: string, id: string) => ({
+      shipKey: key, shipName: name, kind: kind as 'departed' | 'arrived', port, toPort: null, at, timeKnown: true,
+      messageId: id, postedAt: at, channel: 'c', snippet: '', source: 'rule' as const,
+    });
+    const list = [
+      ev('SAGAR SAMRAJ', 'MV Sagar Samraj', 'departed', 'Kochi', '2026-12-01T06:00:00.000Z', 'a'),
+      ev('SAGAR SAMRAT', 'MV Sagar Samrat', 'arrived', 'Agatti', '2026-12-01T16:00:00.000Z', 'b'),
+      ev('SAGARSAMRAT', 'MV Sagar Samrat', 'departed', 'Agatti', '2026-12-02T06:00:00.000Z', 'c'),
+      ev('XYZ TEST', 'MSV Xyz Test', 'departed', 'Kochi', '2026-12-01T06:00:00.000Z', 'd'),
+    ];
+    check('no corrections change nothing', applyShipOverrides(list, []) === list);
+    const joined = applyShipOverrides(list, [{ key: 'SAGAR SAMRAT', kind: 'merge', target: 'SAGAR SAMRAJ', targetName: 'MV Sagar Samraj' }]);
+    check('a joined ship takes its reports to the other, under its name', joined.filter((e) => e.shipKey === 'SAGAR SAMRAJ').length === 3 && joined.every((e) => e.shipKey !== 'SAGAR SAMRAT') && joined.every((e) => e.shipName !== 'MV Sagar Samrat'));
+    check('a spelling without spaces is found too', applyShipOverrides(list, [{ key: 'SAGAR SAMRAT', kind: 'merge', target: 'SAGAR SAMRAJ', targetName: 'MV Sagar Samraj' }]).filter((e) => e.messageId === 'c')[0].shipKey === 'SAGAR SAMRAJ');
+    const hidden = applyShipOverrides(list, [{ key: 'XYZ TEST', kind: 'hide' }]);
+    check('a hidden name is gone and the rest stay', hidden.length === 3 && hidden.every((e) => e.shipKey !== 'XYZ TEST'));
+    const chain = applyShipOverrides(list, [
+      { key: 'SAGAR SAMRAT', kind: 'merge', target: 'SAGAR SAMRAJ', targetName: 'MV Sagar Samraj' },
+      { key: 'SAGAR SAMRAJ', kind: 'merge', target: 'XYZ TEST', targetName: 'MSV Xyz Test' },
+    ]);
+    check('joins are followed to the end', chain.every((e) => e.shipKey === 'XYZ TEST'));
+    check('a ship joined to itself or in a loop does not hang', applyShipOverrides(list, [
+      { key: 'XYZ TEST', kind: 'merge', target: 'XYZ TEST' },
+      { key: 'SAGAR SAMRAJ', kind: 'merge', target: 'SAGAR SAMRAT' },
+      { key: 'SAGAR SAMRAT', kind: 'merge', target: 'SAGAR SAMRAJ' },
+    ]).length === 4);
+    check('a ship joined to a hidden one is hidden', applyShipOverrides(list, [
+      { key: 'SAGAR SAMRAT', kind: 'merge', target: 'XYZ TEST' },
+      { key: 'XYZ TEST', kind: 'hide' },
+    ]).filter((e) => e.shipKey.startsWith('SAGAR SAMRAT') || e.shipKey === 'XYZ TEST').length === 0);
+    check('the same movement reported under both spellings counts once after joining', applyShipOverrides([
+      ev('AAA BBB', 'MV Aaa Bbb', 'departed', 'Kochi', '2026-12-01T06:00:00.000Z', 'p'),
+      ev('AAA BBBB', 'MV Aaa Bbbb', 'departed', 'Kochi', '2026-12-01T06:10:00.000Z', 'q'),
+    ], [{ key: 'AAA BBBB', kind: 'merge', target: 'AAA BBB', targetName: 'MV Aaa Bbb' }]).length === 1);
+  }
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }
 

@@ -3,13 +3,14 @@ import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, Sty
 import Svg, { Circle, Line } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { BottomSheet } from '@/components/BottomSheet';
+import { BottomSheet, SheetAction } from '@/components/BottomSheet';
+import { showSnackbar } from '@/snackbarStore';
 import { getSetting, setSetting } from '@/db/queries';
 import { dayLabel, shortDate, timeLabel } from '@/format';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Empty, Screen, T, TopBar } from '@/expense/ui';
 import { checkAndSyncTelegram } from '@/sources/telegramAutoSync';
-import { buildShipData, loadSavedShipData, loadShipPost, savedShipDataIsCurrent, SHIP_LOOKBACK_DAYS, type ShipData, type ShipPost } from '@/sources/shipTracker';
+import { hideShip, loadShipData, loadShipPost, mergeShip, processNewShipPosts, removeShipOverride, SHIP_LOOKBACK_DAYS, type ShipData, type ShipPost } from '@/sources/shipTracker';
 import { relativeTime, SHIP_CATEGORIES, shipCategory, shipStatus, statusLine, summariseShips, type ShipEvent, type ShipState, type ShipSummary } from '@/sources/shipLogic';
 
 const LAST_SHIP_KEY = 'ship_tracker_last';
@@ -46,30 +47,37 @@ export default function ShipsScreen() {
 
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [corrections, setCorrections] = useState(false);
   const loadLast = useCallback(async () => {
     const last = await getSetting(LAST_SHIP_KEY);
     setSelected((cur) => cur ?? last ?? null);
   }, []);
 
-  /** Shows what was saved last time at once; reads the posts again only when new ones have come in. */
-  const load = useCallback(async (force = false) => {
+  /** Shows what is saved at once, then reads any posts that came in since and shows those too. */
+  const load = useCallback(async () => {
     await loadLast();
-    const saved = await loadSavedShipData();
-    if (saved) {
-      setData((cur) => cur ?? saved);
-      setNow(new Date());
-      if (!force && (await savedShipDataIsCurrent(saved))) return;
-    }
+    const saved = await loadShipData();
+    setData(saved);
+    setNow(new Date());
     setUpdating(true);
     try {
-      const d = await buildShipData((done, total) => setProgress({ done, total }));
-      setData(d);
-      setNow(new Date());
+      const r = await processNewShipPosts({ onProgress: (done, total) => setProgress({ done, total }) });
+      if (r.changed || r.processed > 0) {
+        setData(await loadShipData());
+        setNow(new Date());
+      }
     } finally {
       setProgress(null);
       setUpdating(false);
     }
   }, [loadLast]);
+
+  const reload = useCallback(async () => {
+    setData(await loadShipData());
+    setNow(new Date());
+  }, []);
 
   // One read at a time: coming back to the page while it is still reading does not start another.
   const busy = useRef(false);
@@ -77,7 +85,7 @@ export default function ShipsScreen() {
     if (busy.current) return;
     busy.current = true;
     load()
-      .catch(() => { setProgress(null); setData((d) => d ?? { events: [], postCount: 0, builtAt: new Date().toISOString() }); })
+      .catch(() => { setProgress(null); setData((d) => d ?? { events: [], postCount: 0, overrides: [] }); })
       .finally(() => { busy.current = false; });
   }, [load]));
 
@@ -93,7 +101,7 @@ export default function ShipsScreen() {
       await checkAndSyncTelegram(true).catch(() => 0);
       if (!busy.current) {
         busy.current = true;
-        await load(true).finally(() => { busy.current = false; });
+        await load().finally(() => { busy.current = false; });
       }
     } finally {
       setRefreshing(false);
@@ -120,14 +128,55 @@ export default function ShipsScreen() {
     setSetting(LAST_SHIP_KEY, key).catch(() => {});
   };
 
+  /** Counts this ship's reports as another ship's. Applied now; Undo takes it back. */
+  const joinInto = async (target: ShipSummary) => {
+    if (!ship || target.key === ship.key) return;
+    const from = ship;
+    setJoining(false);
+    setPicking(false);
+    setQuery('');
+    await mergeShip(from.key, from.name, target.key, target.name);
+    setSelected(target.key);
+    setSetting(LAST_SHIP_KEY, target.key).catch(() => {});
+    await reload();
+    showSnackbar({
+      message: `${from.name} is now counted as ${target.name}`,
+      actionLabel: 'Undo',
+      onAction: () => {
+        removeShipOverride(from.key).then(() => { setSelected(from.key); return reload(); }).catch(() => {});
+      },
+    });
+  };
+
+  /** Hides a name that is not a ship. Applied now; Undo brings it back. */
+  const hideThis = async () => {
+    if (!ship) return;
+    const gone = ship;
+    setMenu(false);
+    await hideShip(gone.key, gone.name);
+    await reload();
+    showSnackbar({
+      message: `${gone.name} hidden`,
+      actionLabel: 'Undo',
+      onAction: () => {
+        removeShipOverride(gone.key).then(() => { setSelected(gone.key); return reload(); }).catch(() => {});
+      },
+    });
+  };
+
+  const undoCorrection = async (key: string) => {
+    await removeShipOverride(key);
+    await reload();
+  };
+
   const [showRare, setShowRare] = useState(false);
   // Ships that keep turning up first; one seen in a single post more than 3 days ago waits behind "Show more".
   const regular = (s: ShipSummary) =>
     s.reports >= 2 || (s.status.lastReport != null && now.getTime() - Date.parse(s.status.lastReport) < 3 * 864e5) || s.key === ship?.key;
   const q = query.trim().toLowerCase();
-  const matching = ships.filter((s) => !q || s.name.toLowerCase().includes(q));
-  const main = q ? matching : matching.filter(regular);
-  const rare = q ? [] : matching.filter((s) => !regular(s));
+  const matching = ships.filter((s) => (!q || s.name.toLowerCase().includes(q)) && !(joining && s.key === ship?.key));
+  const main = q || joining ? matching : matching.filter(regular);
+  const rare = q || joining ? [] : matching.filter((s) => !regular(s));
   const filtered = showRare ? [...main, ...rare] : main;
   const regularCount = ships.filter(regular).length;
 
@@ -135,9 +184,26 @@ export default function ShipsScreen() {
     <Screen>
       <TopBar
         title="Ship tracker"
-        subtitle={data ? `From ${data.postCount} Telegram posts · last ${SHIP_LOOKBACK_DAYS} days` : 'Reading your channels…'}
+        subtitle={
+          !data
+            ? 'Opening…'
+            : progress && progress.total > 0
+              ? `Reading new posts… ${Math.min(100, Math.round((progress.done / progress.total) * 100))}%`
+              : `From ${data.postCount} Telegram posts · last ${SHIP_LOOKBACK_DAYS} days`
+        }
         onBack={() => router.back()}
         right={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+          {ship ? (
+            <Pressable
+              onPress={() => setMenu(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Fix this ship"
+              style={[styles.roundBtn, { backgroundColor: c.well }]}
+            >
+              <Ionicons name="ellipsis-horizontal" size={18} color={c.text} />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={refresh}
             disabled={refreshing || updating}
@@ -147,9 +213,15 @@ export default function ShipsScreen() {
           >
             {refreshing || updating ? <ActivityIndicator size="small" color={c.sub} /> : <Ionicons name="refresh" size={18} color={c.text} />}
           </Pressable>
+          </View>
         }
       />
       {!data ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={c.accent} />
+          <T size={13} sub style={{ marginTop: 10 }}>Opening…</T>
+        </View>
+      ) : ships.length === 0 && updating ? (
         <View style={styles.center}>
           <ActivityIndicator color={c.accent} />
           <T size={13} sub style={{ marginTop: 10 }} tabular>
@@ -197,6 +269,15 @@ export default function ShipsScreen() {
           </Pressable>
 
           {ship && status ? <Hero ship={ship} status={status} now={now} /> : null}
+          {ship && ship.reports === 1 ? (
+            <View style={[styles.note, { backgroundColor: c.well }]}>
+              <Ionicons name="help-circle-outline" size={16} color={c.sub} />
+              <T size={12} sub style={{ flex: 1, lineHeight: 17 }}>
+                Seen in one post only, so the name may be a misspelling or not a ship. Use the ⋯ button to join it to
+                another ship or hide it.
+              </T>
+            </View>
+          ) : null}
           {status?.next ? <NextCard event={status.next} now={now} /> : null}
 
           <T size={13} weight="700" sub style={styles.heading}>Voyage log</T>
@@ -223,7 +304,7 @@ export default function ShipsScreen() {
         </ScrollView>
       )}
 
-      <BottomSheet visible={picking} onClose={() => { setPicking(false); setQuery(''); setShowRare(false); }} title="Choose a ship">
+      <BottomSheet visible={picking} onClose={() => { setPicking(false); setJoining(false); setQuery(''); setShowRare(false); }} title={joining ? `${ship?.name} is the same ship as…` : 'Choose a ship'}>
         <View style={[styles.search, { backgroundColor: c.well }]}>
           <Ionicons name="search" size={16} color={c.sub} />
           <TextInput
@@ -248,12 +329,19 @@ export default function ShipsScreen() {
                 </View>
               </View>
               {group.map((s) => (
-                <ShipOption key={s.key} ship={s} active={s.key === ship?.key} onPress={() => choose(s.key)} now={now} />
+                <ShipOption key={s.key} ship={s} active={!joining && s.key === ship?.key} onPress={() => (joining ? joinInto(s) : choose(s.key))} now={now} />
               ))}
             </View>
           );
         })}
         {filtered.length === 0 ? <T sub style={{ textAlign: 'center', paddingVertical: 20 }}>No ship by that name</T> : null}
+        {!joining && data && data.overrides.length > 0 ? (
+          <Pressable onPress={() => { setPicking(false); setCorrections(true); }} accessibilityRole="button" style={styles.more}>
+            <T size={14} weight="600" style={{ color: c.sub }}>
+              Your corrections ({data.overrides.length})
+            </T>
+          </Pressable>
+        ) : null}
         {rare.length > 0 && !showRare ? (
           <Pressable onPress={() => setShowRare(true)} accessibilityRole="button" style={styles.more}>
             <T size={14} weight="600" style={{ color: c.accent }}>
@@ -261,6 +349,38 @@ export default function ShipsScreen() {
             </T>
           </Pressable>
         ) : null}
+      </BottomSheet>
+
+      <BottomSheet visible={menu} onClose={() => setMenu(false)} title={ship?.name ?? 'Ship'}>
+        <SheetAction
+          label="Same ship as another…"
+          hint="This name is a spelling of a ship in the list"
+          icon={<Ionicons name="git-merge-outline" size={20} color={c.text} />}
+          onPress={() => { setMenu(false); setJoining(true); setPicking(true); }}
+        />
+        <SheetAction
+          label="Not a ship — hide it"
+          hint="Leave it out of the list from now on"
+          destructive
+          icon={<Ionicons name="eye-off-outline" size={20} color={c.danger} />}
+          onPress={hideThis}
+        />
+      </BottomSheet>
+
+      <BottomSheet visible={corrections} onClose={() => setCorrections(false)} title="Your corrections">
+        {data && data.overrides.length > 0 ? (
+          data.overrides.map((o) => (
+            <SheetAction
+              key={o.key}
+              label={o.kind === 'hide' ? `${o.name ?? o.key} — hidden` : `${o.name ?? o.key} → ${o.targetName ?? o.target}`}
+              hint="Tap to undo"
+              icon={<Ionicons name={o.kind === 'hide' ? 'eye-off-outline' : 'git-merge-outline'} size={20} color={c.sub} />}
+              onPress={() => undoCorrection(o.key)}
+            />
+          ))
+        ) : (
+          <T sub style={{ textAlign: 'center', paddingVertical: 20 }}>Nothing corrected</T>
+        )}
       </BottomSheet>
 
       <BottomSheet visible={!!source} onClose={() => setSource(null)} title="From the post">

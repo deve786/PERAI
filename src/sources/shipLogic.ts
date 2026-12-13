@@ -545,7 +545,7 @@ function destinationAfter(text: string): string | null {
 }
 
 /** Raise when the reading rules change, so saved results are read again. */
-export const SHIP_PARSER_VERSION = 5;
+export const SHIP_PARSER_VERSION = 6;
 
 /** Movement notices are short; a long PDF is read only this far. */
 export const MAX_POST_CHARS = 6000;
@@ -823,6 +823,53 @@ export function buildShipEvents(posts: PostInput[], extra: ShipEvent[] = []): Sh
   for (const e of first) seen.set(e.shipKey, (seen.get(e.shipKey) ?? 0) + 1);
   const known = [...new Set([...seeds, ...[...seen].filter(([k, n]) => n >= 5 && k.length >= 5).map(([k]) => k)])];
   return finishShipEvents([...posts.flatMap((p) => readShipEvents(p, known)), ...extra]);
+}
+
+// ---------------------------------------------------------------- the user's corrections
+
+/** A correction the user made: "this is the same ship as that one", or "this is not a ship". */
+export interface ShipOverride {
+  /** The ship key it applies to. */
+  key: string;
+  kind: 'merge' | 'hide';
+  /** merge: the ship it really is. */
+  target?: string | null;
+  targetName?: string | null;
+  /** The name as it was shown when the user made the correction, for the "hidden ships" list. */
+  name?: string | null;
+}
+
+const compactKey = (k: string) => k.replace(/\s+/g, '');
+
+/**
+ * Applies the user's corrections to finished events. A correction is found by its key, or by the
+ * key without spaces so that "SAGAR SAMRAJ" and "SAGARSAMRAJ" are the same ship. Merges are followed
+ * a few steps ("A is B", "B is C"); a ship merged into a hidden one is hidden too.
+ */
+export function applyShipOverrides(events: ShipEvent[], overrides: ShipOverride[]): ShipEvent[] {
+  if (overrides.length === 0) return events;
+  const merges = new Map<string, ShipOverride>();
+  const hidden = new Set<string>();
+  for (const o of overrides) {
+    if (o.kind === 'hide') hidden.add(compactKey(o.key));
+    else if (o.target) merges.set(compactKey(o.key), o);
+  }
+  const resolve = (key: string, name: string): { key: string; name: string } => {
+    let cur = { key, name };
+    for (let hop = 0; hop < 4; hop++) {
+      const m = merges.get(compactKey(cur.key));
+      if (!m || !m.target || compactKey(m.target) === compactKey(cur.key)) break;
+      cur = { key: m.target, name: m.targetName ?? cur.name };
+    }
+    return cur;
+  };
+  const out: ShipEvent[] = [];
+  for (const e of events) {
+    const r = resolve(e.shipKey, e.shipName);
+    if (hidden.has(compactKey(r.key)) || hidden.has(compactKey(e.shipKey))) continue;
+    out.push(r.key === e.shipKey ? e : { ...e, shipKey: r.key, shipName: r.name });
+  }
+  return merges.size ? dedupeEvents(out) : out;
 }
 
 /** "MT Thilaakkkam", "Kochi → Minicoy", and the like, for a short line under a ship's name. */

@@ -16,6 +16,7 @@ import { getSetting } from '@/db/queries';
 import { getTelegramAutoSyncInterval } from '@/settings';
 import { initSourcesDb } from './client';
 import { backgroundMinutes } from './syncInterval';
+import { processNewShipPosts } from './shipTracker';
 import { setLightSync, syncAllActiveTelegramChannels } from './telegram';
 
 export const TELEGRAM_BACKGROUND_TASK = 'perai-telegram-keyword-sync';
@@ -52,7 +53,9 @@ async function runOnce(): Promise<void> {
   const token = (await getSetting('telegram_bot_token')) || '';
   // Only new posts and keyword checks: the long photo/PDF backfill waits for the app to be open.
   setLightSync(true);
-  await syncAllActiveTelegramChannels(token);
+  const { newMessagesTotal } = await syncAllActiveTelegramChannels(token);
+  // Ship movements in the new posts, a small amount only: the task has little time.
+  if (newMessagesTotal > 0) await processNewShipPosts({ maxPosts: 100 }).catch(() => undefined);
 }
 
 // A task has to be defined as the app's code loads, before the system can run it.
