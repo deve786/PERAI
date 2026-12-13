@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { daysBetween, todayStr } from '@/expense/dates';
-import { nextBillDate } from '@/expense/autoLogic';
+import { nextBillDate, SHOW_BILLS_WITHIN_DAYS } from '@/expense/autoLogic';
 import { fmtMoney, sum } from '@/expense/stats';
 import { saveExpense, type Recurring } from '@/expense/db';
 import { radius, useTheme } from '@/expense/theme';
@@ -30,6 +31,7 @@ export function UpcomingBills({ recurring, onBillPaid }: Props) {
   const { c, symbol } = useTheme();
   const router = useRouter();
   const today = todayStr();
+  const [openAnyway, setOpenAnyway] = useState(false);
 
   const scheduled = useMemo(() => {
     const items: BillScheduleItem[] = [];
@@ -55,7 +57,10 @@ export function UpcomingBills({ recurring, onBillPaid }: Props) {
     return items.sort((a, b) => a.dueInDays - b.dueInDays);
   }, [recurring, today]);
 
-  const totalUpcoming = sum(scheduled);
+  // Bills close to payment are shown; with none close, the section stays folded until tapped.
+  const soon = scheduled.filter((b) => b.dueInDays <= SHOW_BILLS_WITHIN_DAYS);
+  const expanded = soon.length > 0 || openAnyway;
+  const list = soon.length > 0 ? soon : scheduled;
 
   const handlePayNow = async (bill: BillScheduleItem) => {
     try {
@@ -79,22 +84,55 @@ export function UpcomingBills({ recurring, onBillPaid }: Props) {
     return null;
   }
 
-  const shown = scheduled.slice(0, 4);
+  const shown = list.slice(0, 4);
+  const totalUpcoming = sum(list);
+
+  if (!expanded) {
+    const first = scheduled[0];
+    const when = first.dueInDays === 1 ? 'tomorrow' : `in ${first.dueInDays} days`;
+    return (
+      <Pressable
+        onPress={() => setOpenAnyway(true)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: false }}
+        accessibilityLabel={`Upcoming bills. Next: ${first.note} ${when}. Show`}
+        style={({ pressed }) => [styles.folded, { backgroundColor: c.card, borderColor: c.line, opacity: pressed ? 0.8 : 1 }]}
+      >
+        <Ionicons name="calendar-outline" size={18} color={c.sub} />
+        <View style={{ flex: 1 }}>
+          <T size={14} weight="600">Upcoming bills</T>
+          <T size={12} sub numberOfLines={1}>
+            None due within {SHOW_BILLS_WITHIN_DAYS} days · next: {first.note} {when}
+          </T>
+        </View>
+        <Ionicons name="chevron-down" size={18} color={c.sub} />
+      </Pressable>
+    );
+  }
 
   return (
     <View>
       <Section
         title="Upcoming bills"
         right={
-          <Pressable onPress={() => router.push('/expense/recurring')} hitSlop={10} accessibilityRole="button">
-            <T size={14} weight="600" style={{ color: c.accent }}>Manage</T>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            {soon.length === 0 ? (
+              <Pressable onPress={() => setOpenAnyway(false)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fold upcoming bills">
+                <T size={14} weight="600" sub>Hide</T>
+              </Pressable>
+            ) : null}
+            <Pressable onPress={() => router.push('/expense/recurring')} hitSlop={10} accessibilityRole="button">
+              <T size={14} weight="600" style={{ color: c.accent }}>Manage</T>
+            </Pressable>
+          </View>
         }
       />
       <View style={[styles.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Row style={[styles.summary, { borderBottomColor: c.line }]}>
           <T size={13} sub style={{ flex: 1 }}>
-            {scheduled.length} due in the next 30 days
+            {soon.length > 0
+              ? `${soon.length} due within ${SHOW_BILLS_WITHIN_DAYS} days`
+              : `${scheduled.length} due in the next 30 days`}
           </T>
           <T size={13} sub>Total </T>
           <T size={14} weight="600" tabular>{fmtMoney(totalUpcoming, symbol)}</T>
@@ -142,6 +180,14 @@ export function UpcomingBills({ recurring, onBillPaid }: Props) {
 }
 
 const styles = StyleSheet.create({
+  folded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
   card: {
     borderRadius: radius.lg,
     borderWidth: 1,

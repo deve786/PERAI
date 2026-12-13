@@ -7,7 +7,8 @@ import type { Memory } from '@/types';
 import { planDay } from '@/today';
 import { listExpenses, listRecurring, getSetting } from '@/expense/db';
 import { listBorrowLend } from '@/expense/borrowLendDb';
-import { monthName, monthRange, todayStr } from '@/expense/dates';
+import { daysBetween, monthName, monthRange, todayStr } from '@/expense/dates';
+import { nextBillDate, SHOW_BILLS_WITHIN_DAYS } from '@/expense/autoLogic';
 import { fmtMoney, sum } from '@/expense/stats';
 
 interface Props {
@@ -94,21 +95,15 @@ export function DailyBriefing({ memories }: Props) {
         setMonthlyBudget(parseFloat(budgetStr) || 0);
         setCurrencySymbol(sym || '₹');
 
-        // Bills due in the next 7 days
-        const dayNow = Number(today.slice(8, 10));
-        const daysInMonth = new Date(year, month0 + 1, 0).getDate();
-
+        // Bills due within the next few days, by each bill's own schedule (monthly, or every few months).
         const upcoming = recurringList.map((r) => {
-          let dueIn = r.day - dayNow;
-          if (dueIn < 0) {
-            dueIn += daysInMonth;
-          }
+          const due = nextBillDate({ day: r.day, today, every: r.every_months, anchorYm: r.anchor_ym });
           return {
             name: r.note || r.cat_name || 'Recurring bill',
             amount: r.amount,
-            dueInDays: dueIn,
+            dueInDays: daysBetween(today, due) - 1,
           };
-        }).filter((b) => b.dueInDays >= 0 && b.dueInDays <= 7)
+        }).filter((b) => b.dueInDays >= 0 && b.dueInDays <= SHOW_BILLS_WITHIN_DAYS)
           .sort((a, b) => a.dueInDays - b.dueInDays);
 
         setUpcomingBills(upcoming);

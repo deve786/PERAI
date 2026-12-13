@@ -136,6 +136,9 @@ export function isDueMonth(ym: string, anchorYm: string, every: number): boolean
  * The next date a repeating bill falls on, today included. With no plan (older bills) it is
  * monthly: this month's day if it has not passed, else next month's.
  */
+/** A bill is shown on the Expense tab (and in the briefing) only when it is due within this many days. */
+export const SHOW_BILLS_WITHIN_DAYS = 5;
+
 export function nextBillDate(o: { day: number; today: string; every?: number | null; anchorYm?: string | null }): string {
   const every = Math.max(1, Math.round(o.every ?? 1));
   const todayYm = o.today.slice(0, 7);
