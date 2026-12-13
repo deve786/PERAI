@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.58.4',
+    build: 217,
+    type: 'ota',
+    date: '2026-12-13',
+    time: '10:13 AM',
+    highlights: [
+      'Ship tracker: ships grouped as Ships, Vessels, MSV and Others',
+    ],
+  },
+  {
     version: '1.58.3',
     build: 216,
     type: 'ota',
