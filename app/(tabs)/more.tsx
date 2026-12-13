@@ -68,6 +68,15 @@ export default function More() {
               onPress={() => router.push('/data-sources' as any)}
             />
           </View>
+          <View style={styles.tiles}>
+            <IconTile
+              wide
+              icon="boat-outline"
+              label="Ship tracker"
+              sub="Where a ship is now, where next, and where it has been"
+              onPress={() => router.push('/ships' as any)}
+            />
+          </View>
         </View>
 
         <T size={16} weight="700" sub style={styles.heading}>Money</T>

@@ -1,0 +1,554 @@
+/**
+ * Ship tracker — the pure part: reading ship movements out of Telegram posts and working out
+ * where a ship is now, where it goes next and where it has been. No database, no network, so it
+ * is tested under Node in scripts/test-logic.ts. The database part is in shipTracker.ts.
+ *
+ * Everything shown comes from what a post says. A time is only ever the one written in the post,
+ * read relative to when the post was made ("today 0640hrs" in a post made on 2 Dec is 2 Dec 06:40).
+ */
+
+export type ShipEventKind = 'departed' | 'arrived' | 'eta' | 'etd' | 'at';
+
+export interface ShipEvent {
+  /** Normalized key: upper-case letters and spaces, no prefix. "MT. THILAAKKKAM" → "THILAAKKKAM". */
+  shipKey: string;
+  /** As written, tidied: "MT Thilaakkkam". */
+  shipName: string;
+  kind: ShipEventKind;
+  port: string;
+  /** Where it is heading, when the post says ("departed Beypore to Androth"). */
+  toPort?: string | null;
+  /** ISO time the post gives for this movement, or null when it gives none. */
+  at: string | null;
+  /** Whether a clock time was given (false: only a day). */
+  timeKnown: boolean;
+  messageId: string;
+  /** When the post was made (ISO). */
+  postedAt: string;
+  channel: string;
+  /** The words the movement was read from. */
+  snippet: string;
+  source: 'rule' | 'ai';
+}
+
+// ---------------------------------------------------------------- ports
+
+/** Ports and islands, with the spellings and short codes the channels use. */
+export const PORTS: Record<string, string[]> = {
+  Kochi: ['kochi', 'cochin', 'cok', 'ekm', 'ernakulam'],
+  Beypore: ['beypore', 'bpr', 'beypur'],
+  Mangalore: ['mangalore', 'mangaluru', 'mng', 'mlr'],
+  Kavaratti: ['kavaratti', 'kavarathi', 'kavaratty', 'kvt'],
+  Agatti: ['agatti', 'agathi', 'agx', 'agt'],
+  Minicoy: ['minicoy', 'minicoi', 'mcy', 'maliku'],
+  Kalpeni: ['kalpeni', 'kalpani', 'klp', 'kpn'],
+  Androth: ['androth', 'andrott', 'androt', 'adr'],
+  Amini: ['amini', 'ameeni', 'amn'],
+  Kadmat: ['kadmat', 'kadmath', 'kdt'],
+  Kiltan: ['kiltan', 'kilthan', 'kiltn', 'klt'],
+  Chetlat: ['chetlat', 'chetlath', 'chetlet', 'ctl', 'cht'],
+  Bitra: ['bitra', 'btr'],
+  Bangaram: ['bangaram'],
+  Suheli: ['suheli'],
+};
+
+const ALIAS: Map<string, string> = new Map(
+  Object.entries(PORTS).flatMap(([name, aliases]) => aliases.map((a) => [a, name] as [string, string]))
+);
+
+/** Edit distance, for spellings that are one or two letters off. */
+export function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+/** The port a word names, or null. Exact spellings and codes first; a long word may be a letter or two off. */
+export function matchPort(word: string): string | null {
+  const w = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!w) return null;
+  const exact = ALIAS.get(w);
+  if (exact) return exact;
+  if (w.length < 5) return null;
+  for (const [alias, name] of ALIAS) {
+    if (alias.length < 5) continue;
+    if (editDistance(w, alias) <= (w.length >= 7 ? 2 : 1)) return name;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- ships
+
+const PREFIX = /(?:^|[^A-Za-z])(M\s*\.?\s*S\s*\.?\s*V|M\s*\.?\s*V|M\s*\.?\s*T|HSC|LCT)\s*[.*:\-]?\s*\*?\s*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})/gi;
+
+/** Words that end a ship's name. */
+const NAME_STOP = new Set([
+  'departed', 'deptd', 'dept', 'depart', 'departs', 'departing', 'arrived', 'arrd', 'arrive', 'arrives', 'arriving', 'reached',
+  'reach', 'eta', 'etd', 'sailed', 'sail', 'sails', 'sailing', 'left', 'leaves', 'will', 'is', 'was', 'has', 'have', 'at', 'from',
+  'to', 'today', 'tomorrow', 'tonight', 'yesterday', 'operations', 'operation', 'schedule', 'on', 'for', 'with', 'and', 'hrs',
+  'hr', 'expected', 'berthed', 'anchored', 'the', 'cargo', 'passenger', 'passengers', 'voyage', 'trip', 'master', 'morning',
+  'evening', 'night', 'cancelled', 'canceled', 'delayed', 'shifted', 'in', 'via', 'service', 'ship', 'vessel', 'now',
+]);
+
+const titleCase = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+
+export function shipKeyOf(name: string): string {
+  return name.toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function prefixOf(raw: string): string {
+  const p = raw.toUpperCase().replace(/[^A-Z]/g, '');
+  return p === 'MSV' || p === 'MT' || p === 'HSC' || p === 'LCT' ? p : 'MV';
+}
+
+export interface ShipMention {
+  key: string;
+  name: string;
+  index: number;
+  end: number;
+}
+
+/**
+ * Ships named in a piece of text: "MV Corals", "MT. THILAAKKKAM", "MSV.SAVAI TOKALI", and names
+ * already known without their prefix ("Thilakkam", a close spelling of a known ship).
+ */
+export function findShipMentions(text: string, known: string[] = []): ShipMention[] {
+  const out: ShipMention[] = [];
+  PREFIX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PREFIX.exec(text))) {
+    const words = m[2].split(/\s+/);
+    const kept: string[] = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i].replace(/[^A-Za-z'\-]/g, '');
+      const lower = w.toLowerCase();
+      // The first word is always the name ("MV Kavaratti" is a ship, though Kavaratti is also an island).
+      if (i > 0 && (NAME_STOP.has(lower) || matchPort(lower))) break;
+      if (!w) break;
+      kept.push(w);
+    }
+    if (kept.length === 0) continue;
+    const key = shipKeyOf(kept.join(' '));
+    if (!key || key.length < 3) continue;
+    const start = m.index + m[0].indexOf(m[1]);
+    out.push({ key, name: `${prefixOf(m[1])} ${titleCase(kept.join(' '))}`, index: start, end: m.index + m[0].length });
+  }
+  // Known ships named without a prefix: every word of the name, in order, each spelled close enough.
+  const words: { w: string; index: number; end: number }[] = [];
+  const re = /[A-Za-z']+/g;
+  let wm: RegExpExecArray | null;
+  while ((wm = re.exec(text))) words.push({ w: wm[0].toUpperCase().replace(/'/g, ''), index: wm.index, end: wm.index + wm[0].length });
+  const close = (a: string, b: string) => (b.length < 5 ? a === b : editDistance(a, b) <= (b.length >= 8 ? 2 : 1));
+  for (const k of known) {
+    const parts = k.split(' ');
+    // A one-word name must be distinctive, and a ship called after an island needs its prefix.
+    if (parts.length === 1 && (parts[0].length < 5 || matchPort(parts[0]))) continue;
+    for (let i = 0; i + parts.length <= words.length; i++) {
+      if (!parts.every((p, j) => close(words[i + j].w, p))) continue;
+      const from = words[i].index;
+      if (out.some((o) => from >= o.index && from < o.end)) continue;
+      const end = words[i + parts.length - 1].end;
+      out.push({ key: k, name: titleCase(text.slice(from, end)), index: from, end });
+    }
+  }
+  return out.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Ships the channels often name without their prefix. Only names: they let "Cheriyapani ETD Kochi"
+ * be read. Ships not listed here are still found when a post gives their prefix.
+ */
+export const KNOWN_SHIPS: string[] = [
+  'HSC Cheriyapani', 'HSC Valiyapani', 'HSC Parali', 'HSC Black Marlin', 'HSC Skip Jack', 'HSC Bitra',
+  'MV Arabian Sea', 'MV Lagoons', 'MV Corals', 'MV Lakshadweep Sea', 'MV Amindivi', 'MV Minicoy',
+  'MV Kavaratti', 'MV Bharat Seema', 'MV Elikalpeni', 'MV Sagar Samraj', 'MV Sagar Yuvaraj', 'MT Thilaakkam',
+];
+
+// ---------------------------------------------------------------- times
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * The time a phrase gives, read relative to when the post was made (local time):
+ * "today 0640hrs", "tomorrow 2100 hrs", "2130", "02/2100" (day 2 at 21:00), "02/12/0545"
+ * (2 Dec at 05:45), "02.12.2026", "6.30 pm". Null when it names no day and no time.
+ */
+export function parseShipTime(phrase: string, posted: Date): { at: Date; timeKnown: boolean } | null {
+  let text = ` ${phrase.toLowerCase()} `;
+  let day: number | null = null;
+  let month: number | null = null;
+  let year: number | null = null;
+  let hour: number | null = null;
+  let minute = 0;
+  let offset: number | null = null;
+
+  if (/\btomorrow\b|\btmrw\b/.test(text)) offset = 1;
+  else if (/\byesterday\b/.test(text)) offset = -1;
+  else if (/\btoday\b|\btonight\b|\bthis (morning|evening|afternoon|night)\b/.test(text)) offset = 0;
+
+  const validTime = (hhmm: string) => {
+    const h = Number(hhmm.slice(0, 2));
+    const mi = Number(hhmm.slice(2));
+    return h <= 23 && mi <= 59 ? [h, mi] : null;
+  };
+
+  // dd/mm/hhmm, e.g. 02/12/0545
+  let m = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?!\d)/);
+  if (m && Number(m[3]) < 1900 && validTime(m[3])) {
+    day = Number(m[1]);
+    month = Number(m[2]);
+    [hour, minute] = validTime(m[3])!;
+    text = text.replace(m[0], ' ');
+  } else {
+    // dd/mm/yyyy or dd.mm.yy
+    m = text.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})(?!\d)/);
+    if (m) {
+      day = Number(m[1]);
+      month = Number(m[2]);
+      const y = Number(m[3]);
+      year = y < 100 ? 2000 + y : y;
+      text = text.replace(m[0], ' ');
+    }
+  }
+  // dd/hhmm, e.g. 02/2100
+  if (day === null) {
+    m = text.match(/(?:^|[^\d])(\d{1,2})\/(\d{4})(?!\d)/);
+    if (m && validTime(m[2])) {
+      day = Number(m[1]);
+      [hour, minute] = validTime(m[2])!;
+      text = text.replace(m[0], ' ');
+    }
+  }
+  // dd/mm
+  if (day === null) {
+    m = text.match(/(?:^|[^\d])(\d{1,2})[\/.](\d{1,2})(?![\d\/.])/);
+    if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
+      day = Number(m[1]);
+      month = Number(m[2]);
+      text = text.replace(m[0], ' ');
+    }
+  }
+  if (hour === null) {
+    // 6.30 pm, 06:40, 9 am
+    m = text.match(/(?:^|[^\d])(\d{1,2})[:.](\d{2})\s*(am|pm|a\.m\.|p\.m\.)?(?!\d)/);
+    if (m && Number(m[1]) <= 23 && Number(m[2]) <= 59) {
+      hour = Number(m[1]);
+      minute = Number(m[2]);
+      if (m[3]?.startsWith('p') && hour < 12) hour += 12;
+      if (m[3]?.startsWith('a') && hour === 12) hour = 0;
+    } else {
+      m = text.match(/(?:^|[^\d])(\d{1,2})\s*(am|pm)\b/);
+      if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) {
+        hour = Number(m[1]) % 12 + (m[2] === 'pm' ? 12 : 0);
+        minute = 0;
+      } else {
+        // 0640hrs, 2130 hrs, 2130
+        m = text.match(/(?:^|[^\d])(\d{4})\s*(hrs?|hours|h)?(?![\d])/);
+        if (m && validTime(m[1]) && (m[2] || !/^(19|20)\d\d$/.test(m[1]))) [hour, minute] = validTime(m[1])!;
+      }
+    }
+  }
+
+  if (day === null && hour === null && offset === null) return null;
+
+  let base = new Date(posted.getFullYear(), posted.getMonth(), posted.getDate());
+  if (day !== null) {
+    if (month !== null) {
+      base = new Date(year ?? posted.getFullYear(), month - 1, day);
+      // A date written without a year near the turn of the year: pick the nearer one.
+      if (year === null) {
+        const alt = new Date(base.getFullYear() + (base.getTime() < posted.getTime() - 200 * 864e5 ? 1 : 0), month - 1, day);
+        base = alt;
+      }
+    } else {
+      // Day of the month only: the one nearest the post (it may be next month's).
+      let best: Date | null = null;
+      for (const dm of [-1, 0, 1]) {
+        const cand: Date = new Date(posted.getFullYear(), posted.getMonth() + dm, day);
+        if (cand.getDate() !== day) continue;
+        if (!best || Math.abs(cand.getTime() - posted.getTime()) < Math.abs(best.getTime() - posted.getTime())) best = cand;
+      }
+      base = best ?? base;
+    }
+  } else if (offset !== null) {
+    base = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+  }
+  const at = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour ?? 0, hour === null ? 0 : minute, 0, 0);
+  return { at, timeKnown: hour !== null };
+}
+
+// ---------------------------------------------------------------- reading a post
+
+const VERBS: { kind: ShipEventKind; re: RegExp }[] = [
+  { kind: 'etd', re: /\b(etd|will (?:depart|sail|leave)|departs|departing|sails|sailing from|leaving)\b/gi },
+  { kind: 'departed', re: /\b(departed|deptd|dept\.?|sailed|left|sailed out)\b/gi },
+  { kind: 'eta', re: /\b(eta|expected (?:at|in|to reach)|arriving(?: at| in)?|will (?:arrive|reach)(?: at| in)?)\b/gi },
+  { kind: 'arrived', re: /\b(arrived|arrd|reached|berthed|anchored)\b/gi },
+  { kind: 'at', re: /\b(operations? (?:at|in)|is at|now at|at anchorage)\b/gi },
+];
+
+const FILLER = /^(?:\s|from|at|to|in|for|the|port|island|of|:|-|\*|,)+/i;
+
+function portAfter(text: string): { port: string; rest: string } | null {
+  const rest = text.replace(FILLER, '');
+  const m = rest.match(/^([A-Za-z]+)/);
+  if (!m) return null;
+  const port = matchPort(m[1]);
+  return port ? { port, rest: rest.slice(m[1].length) } : null;
+}
+
+/** "to Androth/KVT", "for Minicoy", "→ Agatti" after the port. */
+function destinationAfter(text: string): string | null {
+  // Straight after the port ("Beypore to Androth/KVT") or after the time ("ETD Agatti 1120 hrs to Kavaratti").
+  const re = /(?:^|[^A-Za-z])(?:to|for|->|→|towards)\s+([A-Za-z]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const port = matchPort(m[1]);
+    if (port) return port;
+  }
+  return null;
+}
+
+export interface PostInput {
+  id: string;
+  text: string;
+  postedAt: string;
+  channel: string;
+}
+
+/** Splits a post into short pieces that each say one or two things. */
+function clauses(text: string): string[] {
+  return text
+    .replace(/\*+/g, ' ')
+    .split(/\n+|(?<=[A-Za-z]{3}|\d|\))(?<!\b(?:MSV|HSC|LCT))\.\s+|;|&| and (?=eta|etd|arriv|depart|reach|sail)/i)
+    .map((c) => c.trim())
+    .filter((c) => c.length > 2);
+}
+
+/** Ship movements a post states, read by rule. */
+export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent[] {
+  const posted = new Date(post.postedAt);
+  const events: ShipEvent[] = [];
+  let lastShip: ShipMention | null = null;
+
+  for (const clause of clauses(post.text)) {
+    const ships = findShipMentions(clause, known);
+    // Every verb in the clause, in order.
+    const hits: { kind: ShipEventKind; index: number; end: number }[] = [];
+    for (const v of VERBS) {
+      v.re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = v.re.exec(clause))) {
+        if (hits.some((h) => m!.index >= h.index && m!.index < h.end)) continue;
+        hits.push({ kind: v.kind, index: m.index, end: m.index + m[0].length });
+      }
+    }
+    hits.sort((a, b) => a.index - b.index);
+    if (hits.length === 0) {
+      if (ships.length) lastShip = ships[ships.length - 1];
+      continue;
+    }
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      const after = clause.slice(h.end, i + 1 < hits.length ? hits[i + 1].index : undefined);
+      const found = portAfter(after);
+      if (!found) continue;
+      const ship = [...ships].reverse().find((s) => s.index < h.index) ?? ships[0] ?? lastShip;
+      if (!ship) continue;
+      const toPort = h.kind === 'departed' || h.kind === 'etd' ? destinationAfter(found.rest) : null;
+      const time = parseShipTime(found.rest, posted);
+      events.push({
+        shipKey: ship.key,
+        shipName: ship.name,
+        kind: h.kind,
+        port: found.port,
+        toPort: toPort && toPort !== found.port ? toPort : null,
+        at: time ? time.at.toISOString() : null,
+        timeKnown: time?.timeKnown ?? false,
+        messageId: post.id,
+        postedAt: post.postedAt,
+        channel: post.channel,
+        snippet: clause.slice(0, 200),
+        source: 'rule',
+      });
+    }
+    if (ships.length) lastShip = ships[ships.length - 1];
+  }
+  return events;
+}
+
+// ---------------------------------------------------------------- one ship, many spellings
+
+/** Groups spellings that are clearly the same ship ("THILAKKAM", "THILAAKKKAM"). Maps each key to the group's key. */
+export function groupShipKeys(keys: string[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
+  const ordered = [...counts.keys()].sort((a, b) => (counts.get(b)! - counts.get(a)!) || b.length - a.length);
+  const leader = new Map<string, string>();
+  for (const k of ordered) {
+    const same = [...new Set(leader.values())].find((l) => {
+      const limit = Math.min(k.length, l.length) >= 8 ? 2 : Math.min(k.length, l.length) >= 5 ? 1 : 0;
+      return editDistance(k, l) <= limit;
+    });
+    leader.set(k, same ?? k);
+  }
+  return leader;
+}
+
+/** Same ship, same kind, same port, within 90 minutes: one movement reported twice. */
+export function dedupeEvents(events: ShipEvent[]): ShipEvent[] {
+  const sorted = [...events].sort((a, b) => a.postedAt.localeCompare(b.postedAt));
+  const out: ShipEvent[] = [];
+  for (const e of sorted) {
+    const t = e.at ? Date.parse(e.at) : null;
+    const dup = out.find((o) => {
+      if (o.shipKey !== e.shipKey || o.kind !== e.kind || o.port !== e.port) return false;
+      if (t === null || o.at === null) return o.messageId === e.messageId;
+      return Math.abs(Date.parse(o.at) - t) <= 90 * 60 * 1000;
+    });
+    if (dup) {
+      // A later report with a clock time beats an earlier one with only a day.
+      if (!dup.timeKnown && e.timeKnown) Object.assign(dup, { at: e.at, timeKnown: true });
+      if (!dup.toPort && e.toPort) dup.toPort = e.toPort;
+      continue;
+    }
+    out.push({ ...e });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- where it is now
+
+export type ShipState = 'at-sea' | 'in-port' | 'expected' | 'no-recent';
+
+export interface ShipStatus {
+  state: ShipState;
+  /** In port: where. At sea: where it left. */
+  port: string | null;
+  /** At sea or expected: where it is heading. */
+  to: string | null;
+  /** When it left (at sea) or got in (in port). */
+  since: string | null;
+  /** When it is due at `to`. */
+  eta: string | null;
+  /** 0–1 along the way, when both ends have times. */
+  progress: number | null;
+  /** True when "in port" comes from an ETA that has passed, not a report that it arrived. */
+  assumed: boolean;
+  next: ShipEvent | null;
+  lastReport: string | null;
+}
+
+const when = (e: ShipEvent) => e.at ?? e.postedAt;
+
+/** Where a ship is, from its movements. "now" is the phone's clock. */
+export function shipStatus(events: ShipEvent[], now: Date, staleDays = 10): ShipStatus {
+  const t = now.getTime();
+  const sorted = [...events].sort((a, b) => when(a).localeCompare(when(b)));
+  const lastReport = events.length ? events.map((e) => e.postedAt).sort().slice(-1)[0] : null;
+  const future = sorted.filter((e) => (e.kind === 'eta' || e.kind === 'etd') && e.at && Date.parse(e.at) > t);
+  const next = future[0] ?? null;
+  const past = sorted.filter((e) => Date.parse(when(e)) <= t);
+  const base: ShipStatus = { state: 'no-recent', port: null, to: null, since: null, eta: null, progress: null, assumed: false, next, lastReport };
+
+  const last = past[past.length - 1];
+  if (!last) {
+    if (next) return { ...base, state: 'expected', to: next.kind === 'eta' ? next.port : next.toPort ?? null, port: next.kind === 'etd' ? next.port : null, eta: next.kind === 'eta' ? next.at : null };
+    return base;
+  }
+  if (t - Date.parse(when(last)) > staleDays * 864e5 && !next) return base;
+
+  if (last.kind === 'departed' || (last.kind === 'etd' && last.at)) {
+    // Heading: the destination the post named, or the next ETA after leaving.
+    const etaEvent = sorted.find((e) => e.kind === 'eta' && Date.parse(when(e)) >= Date.parse(when(last)) && (!last.toPort || e.port === last.toPort));
+    const to = last.toPort ?? etaEvent?.port ?? null;
+    const eta = etaEvent?.at ?? null;
+    if (eta && Date.parse(eta) <= t) {
+      return { ...base, state: 'in-port', port: etaEvent!.port, since: eta, assumed: true };
+    }
+    let progress: number | null = null;
+    if (eta && last.at) {
+      const span = Date.parse(eta) - Date.parse(last.at);
+      if (span > 0) progress = Math.min(1, Math.max(0, (t - Date.parse(last.at)) / span));
+    }
+    return { ...base, state: 'at-sea', port: last.port, to, since: last.at ?? last.postedAt, eta, progress };
+  }
+  if (last.kind === 'eta') return { ...base, state: 'in-port', port: last.port, since: last.at, assumed: true };
+  return { ...base, state: 'in-port', port: last.port, since: last.at ?? last.postedAt };
+}
+
+export interface ShipSummary {
+  key: string;
+  name: string;
+  status: ShipStatus;
+  reports: number;
+}
+
+/** Every ship that has been reported, most recently reported first. */
+export function summariseShips(events: ShipEvent[], now: Date): ShipSummary[] {
+  const byShip = new Map<string, ShipEvent[]>();
+  for (const e of events) byShip.set(e.shipKey, [...(byShip.get(e.shipKey) ?? []), e]);
+  const out: ShipSummary[] = [];
+  for (const [key, list] of byShip) {
+    const names = new Map<string, number>();
+    for (const e of list) names.set(e.shipName, (names.get(e.shipName) ?? 0) + 1);
+    // The most used spelling, preferring one with its prefix.
+    const name = [...names.entries()].sort((a, b) => (Number(/^(MV|MT|MSV|HSC|LCT) /.test(b[0])) - Number(/^(MV|MT|MSV|HSC|LCT) /.test(a[0]))) || b[1] - a[1])[0][0];
+    const seed = KNOWN_SHIPS.find((n) => shipKeyOf(n.replace(/^(MV|MT|MSV|HSC|LCT) /, '')) === key);
+    out.push({ key, name: /^(MV|MT|MSV|HSC|LCT) /.test(name) ? name : seed ?? name, status: shipStatus(list, now), reports: new Set(list.map((e) => e.messageId)).size });
+  }
+  return out.sort((a, b) => (b.status.lastReport ?? '').localeCompare(a.status.lastReport ?? ''));
+}
+
+/** Reads every post, joins spellings of the same ship, drops repeats. */
+export function buildShipEvents(posts: PostInput[], extra: ShipEvent[] = []): ShipEvent[] {
+  // First pass finds names written with a prefix; the second also catches them written without.
+  const seeds = KNOWN_SHIPS.map((n) => shipKeyOf(n.replace(/^(MV|MT|MSV|HSC|LCT) /, '')));
+  const first = posts.flatMap((p) => readShipEvents(p, seeds));
+  const known = [...new Set([...seeds, ...first.map((e) => e.shipKey)])];
+  const all = [...posts.flatMap((p) => readShipEvents(p, known)), ...extra];
+  const leader = groupShipKeys(all.map((e) => e.shipKey));
+  const merged = all.map((e) => ({ ...e, shipKey: leader.get(e.shipKey) ?? e.shipKey }));
+  return dedupeEvents(merged);
+}
+
+/** "MT Thilaakkkam", "Kochi → Minicoy", and the like, for a short line under a ship's name. */
+export function statusLine(s: ShipStatus): string {
+  switch (s.state) {
+    case 'at-sea':
+      return s.to ? `At sea · ${s.port} → ${s.to}` : `At sea · left ${s.port}`;
+    case 'in-port':
+      return s.assumed ? `Probably at ${s.port}` : `At ${s.port}`;
+    case 'expected':
+      return s.to ? `Expected at ${s.to}` : s.port ? `Due to leave ${s.port}` : 'Expected';
+    default:
+      return 'No recent reports';
+  }
+}
+
+/** "in 3h 20m", "in 2 days", "5m ago". */
+export function relativeTime(iso: string, now: Date): string {
+  const diff = Date.parse(iso) - now.getTime();
+  const abs = Math.abs(diff);
+  const mins = Math.round(abs / 60000);
+  let text: string;
+  if (mins < 1) text = 'now';
+  else if (mins < 60) text = `${mins}m`;
+  else if (mins < 48 * 60) text = `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`;
+  else text = `${Math.round(mins / 1440)} days`;
+  if (text === 'now') return 'now';
+  return diff > 0 ? `in ${text}` : `${text} ago`;
+}
+
+export { pad as padTwo };

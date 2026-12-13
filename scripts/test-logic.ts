@@ -17,6 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
+import { buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
   guessDateRange,
   selectRelevantMemories,
@@ -3046,6 +3047,77 @@ section('bill reminders');
   const text = (daysBefore: number) => billReminderText({ name: 'PLI premium', amount: 6000, symbol: '₹', daysBefore, dueDate: '2027-01-15' });
   check('the words, days ahead', text(5).title === 'PLI premium is due in 5 days' && text(5).body === '₹6,000 is due on 15 Jan.');
   check('the words, tomorrow and today', text(1).title === 'PLI premium is due tomorrow' && text(0).title === 'PLI premium is due today');
+}
+
+section('ship tracker');
+{
+  const posted = new Date(2026, 11, 1, 18, 0); // 1 Dec, 6 pm
+  const fmt = (d: Date | undefined) => (d ? `${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : 'none');
+  const tm = (s: string) => fmt(parseShipTime(s, posted)?.at);
+  check('today with a clock time', tm('today 0640hrs') === '1/12 06:40');
+  check('tomorrow with hrs', tm('tomorrow 2100 hrs') === '2/12 21:00');
+  check('day/time', tm('02/2100 HRS') === '2/12 21:00');
+  check('day/month/time', tm('TODAY MORNING 02/12/0545 HRS') === '2/12 05:45');
+  check('a bare clock time is the post day', tm('2130 HRS') === '1/12 21:30');
+  check('am/pm', tm('6.30 pm') === '1/12 18:30' && tm('9 am') === '1/12 09:00');
+  check('a full date with no time', tm('on 05.12.2026') === '5/12 00:00' && parseShipTime('on 05.12.2026', posted)!.timeKnown === false);
+  check('a year is not a time', parseShipTime('season 2026', posted) === null);
+  check('a day early next month', fmt(parseShipTime('01/0900', new Date(2026, 11, 30, 10))?.at) === '1/1 09:00');
+  check('nothing to read', parseShipTime('soon', posted) === null);
+
+  check('ports by name, spelling and code', matchPort('Cochin') === 'Kochi' && matchPort('KVT') === 'Kavaratti' && matchPort('minicoi') === 'Minicoy' && matchPort('Androth') === 'Androth');
+  check('a word a letter off a long port', matchPort('Kavaratthi') === 'Kavaratti');
+  check('an ordinary word is no port', matchPort('departed') === null && matchPort('the') === null);
+
+  const names = (t: string, k: string[] = []) => findShipMentions(t, k).map((m) => m.name).join('|');
+  check('MV prefix', names('MV Corals ETA Minicoy today') === 'MV Corals');
+  check('MT. with stars', names('*MT. THILAAKKKAM* DEPARTED KOCHI') === 'MT Thilaakkkam');
+  check('MSV joined to the name', names('MSV.SAVAI TOKALI DEPTD FROM BEYPORE') === 'MSV Savai Tokali');
+  check('a ship named after an island keeps its name', names('MV Kavaratti departed Kochi') === 'MV Kavaratti');
+  check('a known ship without its prefix', names('Thilakkam departed Kochi', ['THILAAKKKAM']) === 'Thilakkam');
+
+  const post = (id: string, text: string, at: Date) => ({ id, text, postedAt: at.toISOString(), channel: 'lakport' });
+  const ev = (text: string, k: string[] = []) => readShipEvents(post('1', text, posted), k).map((e) => `${e.kind}:${e.port}${e.toPort ? '>' + e.toPort : ''}@${e.at ? fmt(new Date(e.at)) : '-'}`).join(' ; ');
+  check('an ETA', ev('MV Corals ETA Minicoy today 0640hrs.') === 'eta:Minicoy@1/12 06:40');
+  check('departed then ETA in one line', ev('*MT. THILAAKKKAM* DEPARTED KOCHI 2130 HRS & ETA MINICOY 02/2100 HRS.') === 'departed:Kochi@1/12 21:30 ; eta:Minicoy@2/12 21:00');
+  check('from A to B', ev('MSV.SAVAI TOKALI DEPTD FROM BEYPORE TO ANDROTH/KVT TODAY MORNING 02/12/0545 HRS') === 'departed:Beypore>Androth@2/12 05:45');
+  check('where it is bound, after the time', ev('MV Corals ETD Agatti 1120 hrs to Kavaratti') === 'etd:Agatti>Kavaratti@1/12 11:20');
+  check('arrived', ev('MV Lakshadweep Sea arrived Kavaratti 1015 hrs') === 'arrived:Kavaratti@1/12 10:15');
+  check('the ship carries over to the next line', ev('MV Corals\nArrived Agatti 0800 hrs\nDeparted Agatti 1100 hrs') === 'arrived:Agatti@1/12 08:00 ; departed:Agatti@1/12 11:00');
+  check('no ship, no movement', ev('Departed Kochi 2130 hrs') === '');
+  check('a ship with no port is not a movement', ev('MV Corals cancelled due to weather') === '');
+
+  check('spellings of one ship join', groupShipKeys(['THILAKKAM', 'THILAAKKKAM', 'THILAAKKKAM', 'CORALS']).get('THILAKKAM') === 'THILAAKKKAM');
+  check('different ships stay apart', groupShipKeys(['CORALS', 'KAVARATTI', 'AMINDIVI']).get('CORALS') === 'CORALS');
+
+  const posts = [
+    post('a', '*MT. THILAAKKKAM* DEPARTED KOCHI 2130 HRS & ETA MINICOY 02/2100 HRS.', posted),
+    post('b', 'Thilakkam departed Kochi 2130 & ETA Minicoy tomorrow 2100 hrs.', new Date(2026, 11, 1, 19)),
+    post('c', 'MV Corals ETA Minicoy today 0640hrs.', posted),
+  ];
+  const all = buildShipEvents(posts);
+  const thil = all.filter((e) => e.shipKey === 'THILAAKKKAM');
+  check('the same movement from two posts counts once', thil.length === 2 && all.length === 3);
+
+  const status = (now: Date) => shipStatus(thil, now);
+  const mid = status(new Date(2026, 11, 2, 9, 15));
+  check('between leaving and arriving it is at sea', mid.state === 'at-sea' && mid.port === 'Kochi' && mid.to === 'Minicoy');
+  check('progress along the way', mid.progress !== null && Math.abs(mid.progress - 0.5) < 0.01);
+  check('next is the arrival', mid.next?.kind === 'eta' && mid.next.port === 'Minicoy');
+  const after = status(new Date(2026, 11, 3, 8));
+  check('once the ETA has passed it is probably there', after.state === 'in-port' && after.port === 'Minicoy' && after.assumed);
+  check('the words for it', statusLine(mid) === 'At sea · Kochi → Minicoy' && statusLine(after) === 'Probably at Minicoy');
+  const before = status(new Date(2026, 11, 1, 12));
+  check('before it leaves, the departure is next', before.state === 'expected' || before.next !== null);
+  const arrived = shipStatus(readShipEvents(post('d', 'MV Corals arrived Minicoy 0700 hrs', posted)), new Date(2026, 11, 1, 20));
+  check('a report that it arrived is not a guess', arrived.state === 'in-port' && !arrived.assumed && arrived.port === 'Minicoy');
+  check('old reports go quiet', shipStatus(thil, new Date(2026, 11, 30)).state === 'no-recent');
+  const list = summariseShips(all, new Date(2026, 11, 2, 9));
+  check('every ship is listed, the name with its prefix', list.length === 2 && list.some((s) => s.name === 'MT Thilaakkkam'));
+  check('a ship the channels name without its prefix', buildShipEvents([post('e', 'Cheriyapani ETD Kochi 1000 hrs ETA Kavaratti 1600 hrs', posted)]).map((e) => e.kind + ':' + e.port).join() === 'etd:Kochi,eta:Kavaratti');
+  check('it is listed with its prefix', summariseShips(buildShipEvents([post('e', 'Cheriyapani ETD Kochi 1000 hrs', posted)]), posted)[0]?.name === 'HSC Cheriyapani');
+  check('two ships sharing a first word stay apart', names('Sagar Yuvaraj departed Kochi', ['SAGAR SAMRAJ', 'SAGAR YUVARAJ']) === 'Sagar Yuvaraj');
+  check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
