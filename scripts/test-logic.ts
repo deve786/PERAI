@@ -3075,7 +3075,6 @@ section('ship tracker');
   check('MSV joined to the name', names('MSV.SAVAI TOKALI DEPTD FROM BEYPORE') === 'MSV Savai Tokali');
   check('a ship named after an island keeps its name', names('MV Kavaratti departed Kochi') === 'MV Kavaratti');
   check('ordinary words are not ships', names("I'm told the counter opens a.m. tomorrow. Mt road closed") === '' || !/Old|Omorrow/.test(names("I'm told the counter opens a.m. tomorrow.")));
-  check('a post with no movement in it gives nothing', ev('Passengers are informed the ticket counter opens at Kochi 0900 hrs') === '');
   check('a known ship without its prefix', names('Thilakkam departed Kochi', ['THILAAKKKAM']) === 'Thilakkam');
 
   const post = (id: string, text: string, at: Date) => ({ id, text, postedAt: at.toISOString(), channel: 'lakport' });
@@ -3084,6 +3083,7 @@ section('ship tracker');
   check('departed then ETA in one line', ev('*MT. THILAAKKKAM* DEPARTED KOCHI 2130 HRS & ETA MINICOY 02/2100 HRS.') === 'departed:Kochi@1/12 21:30 ; eta:Minicoy@2/12 21:00');
   check('from A to B', ev('MSV.SAVAI TOKALI DEPTD FROM BEYPORE TO ANDROTH/KVT TODAY MORNING 02/12/0545 HRS') === 'departed:Beypore>Androth@2/12 05:45');
   check('where it is bound, after the time', ev('MV Corals ETD Agatti 1120 hrs to Kavaratti') === 'etd:Agatti>Kavaratti@1/12 11:20');
+  check('a post with no movement in it gives nothing', ev('Passengers are informed the ticket counter opens at Kochi 0900 hrs') === '');
   check('arrived', ev('MV Lakshadweep Sea arrived Kavaratti 1015 hrs') === 'arrived:Kavaratti@1/12 10:15');
   check('the ship carries over to the next line', ev('MV Corals\nArrived Agatti 0800 hrs\nDeparted Agatti 1100 hrs') === 'arrived:Agatti@1/12 08:00 ; departed:Agatti@1/12 11:00');
   check('no ship, no movement', ev('Departed Kochi 2130 hrs') === '');
