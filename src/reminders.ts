@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { onDatabaseChange } from './db/client';
 import { onDatabaseChange as onExpenseChange } from './expense/db';
 import { scheduleRefundReminders } from './expense/refundReminders';
+import { scheduleBillReminders } from './expense/billReminders';
 import { getAllMemories } from './db/queries';
 import { hasStatedTime } from './format';
 import { APPOINTMENT_LEAD_MINUTES, reminderTime } from './reminderTime';
@@ -147,6 +148,8 @@ async function syncNow(): Promise<void> {
   await scheduleWeeklyReview();
   // Cancelled tickets still waiting for their refund amount.
   await scheduleRefundReminders().catch(() => {});
+  // Recurring bills and policy premiums, 10, 5, 3, 2 and 1 days before and on the day.
+  await scheduleBillReminders().catch(() => {});
 }
 
 /** Sunday evening: a nudge to look back at the week (app/review.tsx). */

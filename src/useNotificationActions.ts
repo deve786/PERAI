@@ -6,6 +6,7 @@ import { completeMemory } from './complete';
 import { getMemory, updateMemory } from './db/queries';
 import { logOk } from './log';
 import { REFUND_NOTIFICATION } from './expense/refundReminders';
+import { BILL_NOTIFICATION } from './expense/billReminders';
 import { KEYWORD_NOTIFICATION } from './sources/telegramKeywords';
 import { ACTION_DONE, ACTION_TOMORROW } from './reminders';
 
@@ -38,6 +39,12 @@ export function useNotificationActions(ready: boolean) {
           channel?: string;
           messageId?: number;
         };
+
+        // A recurring bill or premium is coming up: open the bills.
+        if (data?.kind === BILL_NOTIFICATION) {
+          router.push('/expense/recurring');
+          return;
+        }
 
         // A cancelled ticket's refund is due: open it to enter the amount.
         if (data?.kind === REFUND_NOTIFICATION && data.expenseId) {

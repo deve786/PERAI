@@ -11,6 +11,7 @@ import { applyChoices, isSameDay, withDay } from '../src/draftWhen';
 import { matchPeople } from '../src/expense/peopleMatch';
 import { buildPush, contains as serverContains, matchPost, parsePosts, type Keyword as ServerKeyword } from '../supabase/functions/telegram-keyword-push/index';
 import { matchShopRule, shopFor, suggestRuleText } from '../src/expense/shopRulesLogic';
+import { BILL_REMINDER_OFFSETS, billReminderText, billReminderTimes, upcomingDueDates } from '../src/expense/billReminderLogic';
 import { everyLabel, isDueMonth, monthChoices, monthlyEquivalent, monthsBetween, nextBillDate, ymLabel, autoProblem, dateInMonth, dayInMonth, dueMonths, firstMonth, monthAfter, monthBefore, nextDate, ordinal, stockAfterSip } from '../src/expense/autoLogic';
 import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/sources/syncInterval';
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
@@ -3026,6 +3027,25 @@ section('transfer between accounts');
   check('an amount is needed', transferProblem({ amount: 0, fromId: 'a', toId: 'b' }) !== null);
   check('two accounts and an amount is fine', transferProblem({ amount: 100, fromId: 'a', toId: 'b' }) === null);
   check('what you own does not change', transferDeltas(5000).from + transferDeltas(5000).to === 0);
+}
+
+section('bill reminders');
+{
+  const at = (d: string, h = 0) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, h, 0, 0, 0); };
+  const times = (due: string, now: Date) => billReminderTimes(due, now).map((t) => `${t.daysBefore}@${t.at.getDate()}`).join();
+  check('10, 5, 3, 2, 1 days before and the day itself', billReminderTimes('2027-01-20', at('2026-12-01')).map((t) => t.daysBefore).join() === '10,5,3,2,1,0');
+  check('at 9 in the morning', billReminderTimes('2027-01-20', at('2026-12-01'))[0].at.getHours() === 9);
+  check('the dates are counted back from the due date', times('2027-01-20', at('2026-12-01')) === '10@10,5@15,3@17,2@18,1@19,0@20');
+  check('reminders already past are skipped', billReminderTimes('2026-12-20', at('2026-12-16', 12)).map((t) => t.daysBefore).join() === '3,2,1,0');
+  check('a due date counts back across a month end', times('2027-01-05', at('2026-12-01')) === '10@26,5@31,3@2,2@3,1@4,0@5');
+  check('nothing left once the day has gone', billReminderTimes('2026-12-10', at('2026-12-10', 10)).length === 0);
+  check('this morning is skipped once 9 has passed, not before', billReminderTimes('2026-12-10', at('2026-12-10', 8)).map((t) => t.daysBefore).join() === '0' && billReminderTimes('2026-12-10', at('2026-12-10', 9)).length === 0);
+  check('the next due dates of a monthly bill', upcomingDueDates({ day: 15, today: '2026-12-13', count: 3 }).join() === '2026-12-15,2027-01-15,2027-02-15');
+  check('the next due dates of a 6-monthly bill', upcomingDueDates({ day: 15, today: '2026-12-13', every: 6, anchorYm: '2026-07', count: 2 }).join() === '2027-01-15,2027-07-15');
+  check('a yearly bill', upcomingDueDates({ day: 1, today: '2026-12-13', every: 12, anchorYm: '2026-12', count: 2 }).join() === '2027-12-01,2028-12-01');
+  const text = (daysBefore: number) => billReminderText({ name: 'PLI premium', amount: 6000, symbol: '₹', daysBefore, dueDate: '2027-01-15' });
+  check('the words, days ahead', text(5).title === 'PLI premium is due in 5 days' && text(5).body === '₹6,000 is due on 15 Jan.');
+  check('the words, tomorrow and today', text(1).title === 'PLI premium is due tomorrow' && text(0).title === 'PLI premium is due today');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

@@ -5,6 +5,8 @@ import { RecurringIncomePanel } from '@/components/RecurringIncomePanel';
 import { RecurrencePicker } from '@/components/RecurrencePicker';
 import { RecurringEditModal } from '@/components/RecurringEditModal';
 import { everyLabel, nextBillDate } from '@/expense/autoLogic';
+import { billRemindersOn, setBillReminders } from '@/expense/billReminders';
+import { notificationsAllowed, syncReminders } from '@/reminders';
 import { prettyDate, todayStr } from '@/expense/dates';
 import { Ionicons } from '@expo/vector-icons';
 import { METHODS, addRecurring, deleteRecurring, listCategories, listRecurring, listRecurringBanks, type Category, type Recurring } from '@/expense/db';
@@ -57,6 +59,21 @@ export default function RecurringScreen() {
   const [every, setEvery] = useState(1);
   const [anchorYm, setAnchorYm] = useState(todayStr().slice(0, 7));
   const [editing, setEditing] = useState<Recurring | null>(null);
+  // Reminders before each bill is due: 10, 5, 3, 2 and 1 days before, and on the day.
+  const [remind, setRemind] = useState(true);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    void billRemindersOn().then(setRemind);
+    void notificationsAllowed(false).then((ok) => setBlocked(!ok));
+  }, []);
+  const toggleRemind = async () => {
+    const next = !remind;
+    setRemind(next);
+    await setBillReminders(next);
+    // Turning them on is when the phone should ask to allow notifications.
+    if (next) setBlocked(!(await notificationsAllowed(true)));
+    void syncReminders();
+  };
 
   const load = useCallback(async () => {
     setList(await listRecurring());
@@ -149,6 +166,26 @@ export default function RecurringScreen() {
               ))}
             </ListCard>
             <T size={13} sub style={{ marginTop: 8 }}>Added automatically on the due day when you open the app. Tap a bill to change how often it repeats.</T>
+            <Pressable
+              onPress={() => void toggleRemind()}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: remind }}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 8, opacity: pressed ? 0.6 : 1 })}
+            >
+              <View style={{
+                width: 24, height: 24, borderRadius: 7, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
+                borderColor: remind ? c.accent : c.border, backgroundColor: remind ? c.accent : 'transparent',
+              }}>
+                {remind ? <Ionicons name="checkmark" size={16} color={c.inkText} /> : null}
+              </View>
+              <View style={{ flex: 1 }}>
+                <T size={15} weight="600">Remind me before bills are due</T>
+                <T size={13} sub>10, 5, 3, 2 and 1 days before, and on the day, at 9 in the morning.</T>
+              </View>
+            </Pressable>
+            {remind && blocked ? (
+              <T size={13} style={{ color: c.warn, lineHeight: 18 }}>Notifications are turned off for this app in your phone settings, so no reminder can be sent.</T>
+            ) : null}
           </View>
         )}
 
