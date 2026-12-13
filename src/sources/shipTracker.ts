@@ -3,10 +3,10 @@
  * The reading itself is in shipLogic.ts (pure, tested); this file only fetches the posts.
  */
 import { getSourcesDb } from './client';
-import { buildShipEvents, type PostInput, type ShipEvent } from './shipLogic';
+import { finishShipEvents, readShipEvents, seedShipKeys, type PostInput, type ShipEvent } from './shipLogic';
 
 /** How far back posts are read. Older movements say nothing about where a ship is now. */
-export const SHIP_LOOKBACK_DAYS = 21;
+export const SHIP_LOOKBACK_DAYS = 60;
 
 export interface ShipPost {
   id: string;
@@ -41,9 +41,53 @@ export interface ShipData {
   postCount: number;
 }
 
-export async function loadShipData(): Promise<ShipData> {
+/** Posts read per batch before the screen gets a turn, so it never freezes. */
+const BATCH = 40;
+const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * What each post said, kept while the app is open: coming back to the page only reads new posts.
+ * Keyed by the post and the list of names it was read with.
+ */
+const readCache = new Map<string, ShipEvent[]>();
+
+async function readAll(
+  posts: PostInput[],
+  known: string[],
+  tag: string,
+  onProgress: (done: number) => void,
+  offset: number
+): Promise<ShipEvent[]> {
+  const out: ShipEvent[] = [];
+  for (let i = 0; i < posts.length; i++) {
+    const p = posts[i];
+    const key = `${tag}|${p.id}|${p.text.length}`;
+    let events = readCache.get(key);
+    if (!events) {
+      events = readShipEvents(p, known);
+      readCache.set(key, events);
+    }
+    out.push(...events);
+    if (i % BATCH === BATCH - 1) {
+      onProgress(offset + i + 1);
+      await breathe();
+    }
+  }
+  return out;
+}
+
+export async function loadShipData(onProgress?: (done: number, total: number) => void): Promise<ShipData> {
   const posts = await loadShipPosts();
   const input: PostInput[] = posts.map((p) => ({ ...p, text: readable(p.text) }));
-  const events = buildShipEvents(input);
+  const total = input.length * 2;
+  const progress = (done: number) => onProgress?.(done, total);
+  // First pass finds names written with a prefix; the second also catches them written without.
+  const seeds = seedShipKeys();
+  const first = await readAll(input, seeds, 'seed', progress, 0);
+  const known = [...new Set([...seeds, ...first.map((e) => e.shipKey)])].sort();
+  const second = await readAll(input, known, known.join(','), progress, input.length);
+  if (readCache.size > 40000) readCache.clear();
+  await breathe();
+  const events = finishShipEvents(second);
   return { events, posts: new Map(posts.map((p) => [p.id, p])), postCount: posts.length };
 }

@@ -44,15 +44,25 @@ export default function ShipsScreen() {
   const [now, setNow] = useState(() => new Date());
   const [source, setSource] = useState<{ event: ShipEvent; post: ShipPost | undefined } | null>(null);
 
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const load = useCallback(async () => {
-    const d = await loadShipData();
+    const d = await loadShipData((done, total) => setProgress({ done, total }));
+    setProgress(null);
     setData(d);
     setNow(new Date());
     const last = await getSetting(LAST_SHIP_KEY);
     setSelected((cur) => cur ?? last ?? null);
   }, []);
 
-  useFocusEffect(useCallback(() => { load().catch(() => setData({ events: [], posts: new Map(), postCount: 0 })); }, [load]));
+  // One read at a time: coming back to the page while it is still reading does not start another.
+  const busy = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    load()
+      .catch(() => { setProgress(null); setData((d) => d ?? { events: [], posts: new Map(), postCount: 0 }); })
+      .finally(() => { busy.current = false; });
+  }, [load]));
 
   // The countdowns and the boat's place on its route move with the clock.
   useEffect(() => {
@@ -64,7 +74,10 @@ export default function ShipsScreen() {
     setRefreshing(true);
     try {
       await checkAndSyncTelegram(true).catch(() => 0);
-      await load();
+      if (!busy.current) {
+        busy.current = true;
+        await load().finally(() => { busy.current = false; });
+      }
     } finally {
       setRefreshing(false);
     }
@@ -106,7 +119,14 @@ export default function ShipsScreen() {
         }
       />
       {!data ? (
-        <View style={styles.center}><ActivityIndicator color={c.accent} /></View>
+        <View style={styles.center}>
+          <ActivityIndicator color={c.accent} />
+          <T size={13} sub style={{ marginTop: 10 }} tabular>
+            {progress && progress.total > 0
+              ? `Reading posts… ${Math.min(100, Math.round((progress.done / progress.total) * 100))}%`
+              : 'Reading posts…'}
+          </T>
+        </View>
       ) : ships.length === 0 ? (
         <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
           <Empty
@@ -140,7 +160,7 @@ export default function ShipsScreen() {
               <T size={17} weight="700" numberOfLines={1}>{ship?.name}</T>
             </View>
             <View style={[styles.countPill, { backgroundColor: c.well }]}>
-              <T size={12} sub tabular>{ships.length} ships</T>
+              <T size={12} sub tabular>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}</T>
             </View>
             <Ionicons name="chevron-down" size={20} color={c.sub} />
           </Pressable>

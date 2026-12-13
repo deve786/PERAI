@@ -75,9 +75,19 @@ export function editDistance(a: string, b: string): number {
 }
 
 /** The port a word names, or null. Exact spellings and codes first; a long word may be a letter or two off. */
+const portCache = new Map<string, string | null>();
 export function matchPort(word: string): string | null {
   const w = word.toLowerCase().replace(/[^a-z]/g, '');
   if (!w) return null;
+  const cached = portCache.get(w);
+  if (cached !== undefined) return cached;
+  const found = findPort(w);
+  if (portCache.size > 20000) portCache.clear();
+  portCache.set(w, found);
+  return found;
+}
+
+function findPort(w: string): string | null {
   const exact = ALIAS.get(w);
   if (exact) return exact;
   if (w.length < 5) return null;
@@ -90,7 +100,13 @@ export function matchPort(word: string): string | null {
 
 // ---------------------------------------------------------------- ships
 
-const PREFIX = /(?:^|[^A-Za-z])(M\s*\.?\s*S\s*\.?\s*V|M\s*\.?\s*V|M\s*\.?\s*T|HSC|LCT)\s*[.*:\-]?\s*\*?\s*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})/gi;
+/**
+ * A ship's prefix and the name after it. The prefix starts with a capital M (or is HSC/LCT) and its
+ * letters are joined or split by a dot: "MV", "M.V.", "MT.", "MSV.". Lower-case "m" is left alone,
+ * or "I'm told" and "a.m. tomorrow" would read as ships called "Old" and "Omorrow". A name stays on
+ * one line.
+ */
+const PREFIX = /(?:^|[^A-Za-z])(M\.?\s?S\.?\s?V|M\.?\s?[Vv]|M\.?\s?[Tt]|HSC|LCT)(?![A-Za-z])\.?[ \t]*[*:\-]?[ \t]*\*?[ \t]*([A-Za-z][A-Za-z'\-]*(?:[ \t]+[A-Za-z][A-Za-z'\-]*){0,3})/g;
 
 /** Words that end a ship's name. */
 const NAME_STOP = new Set([
@@ -110,6 +126,42 @@ export function shipKeyOf(name: string): string {
 function prefixOf(raw: string): string {
   const p = raw.toUpperCase().replace(/[^A-Z]/g, '');
   return p === 'MSV' || p === 'MT' || p === 'HSC' || p === 'LCT' ? p : 'MV';
+}
+
+const closeWord = (a: string, b: string) =>
+  b.length < 5 ? a === b : Math.abs(a.length - b.length) <= 2 && editDistance(a, b) <= (b.length >= 8 ? 2 : 1);
+
+let indexFor: string[] | null = null;
+let indexCache = new Map<string, { key: string; parts: string[] }[]>();
+/** Known names by first letter, built once per list. A one-word name must be distinctive, and one called after an island needs its prefix. */
+function knownIndex(known: string[]): Map<string, { key: string; parts: string[] }[]> {
+  if (indexFor === known) return indexCache;
+  const map = new Map<string, { key: string; parts: string[] }[]>();
+  for (const key of known) {
+    const parts = key.split(' ');
+    if (parts[0].length < 5) continue;
+    if (parts.length === 1 && matchPort(parts[0])) continue;
+    const list = map.get(parts[0][0]) ?? [];
+    // Longer names first, so "Sagar Yuvaraj" is tried as a whole.
+    list.push({ key, parts });
+    list.sort((a, b) => b.parts.length - a.parts.length);
+    map.set(parts[0][0], list);
+  }
+  indexFor = known;
+  indexCache = map;
+  firstWordCache.clear();
+  return map;
+}
+
+/** The known names a word could start, remembered per word: the same words come up again and again. */
+const firstWordCache = new Map<string, { key: string; parts: string[] }[]>();
+function firstWordMatches(word: string, index: Map<string, { key: string; parts: string[] }[]>) {
+  const cached = firstWordCache.get(word);
+  if (cached) return cached;
+  const list = (index.get(word[0]) ?? []).filter(({ parts }) => closeWord(word, parts[0]));
+  if (firstWordCache.size > 20000) firstWordCache.clear();
+  firstWordCache.set(word, list);
+  return list;
 }
 
 export interface ShipMention {
@@ -145,21 +197,25 @@ export function findShipMentions(text: string, known: string[] = []): ShipMentio
     out.push({ key, name: `${prefixOf(m[1])} ${titleCase(kept.join(' '))}`, index: start, end: m.index + m[0].length });
   }
   // Known ships named without a prefix: every word of the name, in order, each spelled close enough.
+  if (known.length === 0) return out.sort((a, b) => a.index - b.index);
+  const index = knownIndex(known);
   const words: { w: string; index: number; end: number }[] = [];
   const re = /[A-Za-z']+/g;
   let wm: RegExpExecArray | null;
   while ((wm = re.exec(text))) words.push({ w: wm[0].toUpperCase().replace(/'/g, ''), index: wm.index, end: wm.index + wm[0].length });
-  const close = (a: string, b: string) => (b.length < 5 ? a === b : editDistance(a, b) <= (b.length >= 8 ? 2 : 1));
-  for (const k of known) {
-    const parts = k.split(' ');
-    // A one-word name must be distinctive, and a ship called after an island needs its prefix.
-    if (parts.length === 1 && (parts[0].length < 5 || matchPort(parts[0]))) continue;
-    for (let i = 0; i + parts.length <= words.length; i++) {
-      if (!parts.every((p, j) => close(words[i + j].w, p))) continue;
+  for (let i = 0; i < words.length; i++) {
+    const first = words[i].w;
+    if (first.length < 5) continue;
+    const candidates = firstWordMatches(first, index);
+    if (candidates.length === 0) continue;
+    for (const { key, parts } of candidates) {
+      if (i + parts.length > words.length) continue;
+      if (!parts.every((p, j) => j === 0 || closeWord(words[i + j].w, p))) continue;
       const from = words[i].index;
       if (out.some((o) => from >= o.index && from < o.end)) continue;
       const end = words[i + parts.length - 1].end;
-      out.push({ key: k, name: titleCase(text.slice(from, end)), index: from, end });
+      out.push({ key, name: titleCase(text.slice(from, end)), index: from, end });
+      break;
     }
   }
   return out.sort((a, b) => a.index - b.index);
@@ -298,6 +354,9 @@ const VERBS: { kind: ShipEventKind; re: RegExp }[] = [
   { kind: 'at', re: /\b(operations? (?:at|in)|is at|now at|at anchorage)\b/gi },
 ];
 
+/** Any movement word at all: a post without one says nothing about a ship moving and is skipped at once. */
+const ANY_VERB = new RegExp(VERBS.map((v) => v.re.source).join('|'), 'i');
+
 const FILLER = /^(?:\s|from|at|to|in|for|the|port|island|of|:|-|\*|,)+/i;
 
 function portAfter(text: string): { port: string; rest: string } | null {
@@ -320,6 +379,9 @@ function destinationAfter(text: string): string | null {
   return null;
 }
 
+/** Movement notices are short; a long PDF is read only this far. */
+export const MAX_POST_CHARS = 6000;
+
 export interface PostInput {
   id: string;
   text: string;
@@ -338,12 +400,13 @@ function clauses(text: string): string[] {
 
 /** Ship movements a post states, read by rule. */
 export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent[] {
+  const text = post.text.slice(0, MAX_POST_CHARS);
+  if (!ANY_VERB.test(text)) return [];
   const posted = new Date(post.postedAt);
   const events: ShipEvent[] = [];
   let lastShip: ShipMention | null = null;
 
-  for (const clause of clauses(post.text)) {
-    const ships = findShipMentions(clause, known);
+  for (const clause of clauses(text)) {
     // Every verb in the clause, in order.
     const hits: { kind: ShipEventKind; index: number; end: number }[] = [];
     for (const v of VERBS) {
@@ -355,6 +418,10 @@ export function readShipEvents(post: PostInput, known: string[] = []): ShipEvent
       }
     }
     hits.sort((a, b) => a.index - b.index);
+    // Names without a prefix are looked for only where a movement is stated, or on a short line
+    // that may be a heading ("Cheriyapani" above "ETD Kochi 1000 hrs"). Long photo and PDF text
+    // with no movement in it is not searched word by word.
+    const ships = findShipMentions(clause, hits.length > 0 || clause.length <= 60 ? known : []);
     if (hits.length === 0) {
       if (ships.length) lastShip = ships[ships.length - 1];
       continue;
@@ -511,16 +578,24 @@ export function summariseShips(events: ShipEvent[], now: Date): ShipSummary[] {
   return out.sort((a, b) => (b.status.lastReport ?? '').localeCompare(a.status.lastReport ?? ''));
 }
 
+/** Names of ships the channels often write without a prefix, as keys. */
+export function seedShipKeys(): string[] {
+  return KNOWN_SHIPS.map((n) => shipKeyOf(n.replace(/^(MV|MT|MSV|HSC|LCT) /, '')));
+}
+
+/** Joins spellings of the same ship and drops repeats. */
+export function finishShipEvents(all: ShipEvent[]): ShipEvent[] {
+  const leader = groupShipKeys(all.map((e) => e.shipKey));
+  return dedupeEvents(all.map((e) => ({ ...e, shipKey: leader.get(e.shipKey) ?? e.shipKey })));
+}
+
 /** Reads every post, joins spellings of the same ship, drops repeats. */
 export function buildShipEvents(posts: PostInput[], extra: ShipEvent[] = []): ShipEvent[] {
   // First pass finds names written with a prefix; the second also catches them written without.
-  const seeds = KNOWN_SHIPS.map((n) => shipKeyOf(n.replace(/^(MV|MT|MSV|HSC|LCT) /, '')));
+  const seeds = seedShipKeys();
   const first = posts.flatMap((p) => readShipEvents(p, seeds));
   const known = [...new Set([...seeds, ...first.map((e) => e.shipKey)])];
-  const all = [...posts.flatMap((p) => readShipEvents(p, known)), ...extra];
-  const leader = groupShipKeys(all.map((e) => e.shipKey));
-  const merged = all.map((e) => ({ ...e, shipKey: leader.get(e.shipKey) ?? e.shipKey }));
-  return dedupeEvents(merged);
+  return finishShipEvents([...posts.flatMap((p) => readShipEvents(p, known)), ...extra]);
 }
 
 /** "MT Thilaakkkam", "Kochi → Minicoy", and the like, for a short line under a ship's name. */

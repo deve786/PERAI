@@ -3074,6 +3074,8 @@ section('ship tracker');
   check('MT. with stars', names('*MT. THILAAKKKAM* DEPARTED KOCHI') === 'MT Thilaakkkam');
   check('MSV joined to the name', names('MSV.SAVAI TOKALI DEPTD FROM BEYPORE') === 'MSV Savai Tokali');
   check('a ship named after an island keeps its name', names('MV Kavaratti departed Kochi') === 'MV Kavaratti');
+  check('ordinary words are not ships', names("I'm told the counter opens a.m. tomorrow. Mt road closed") === '' || !/Old|Omorrow/.test(names("I'm told the counter opens a.m. tomorrow.")));
+  check('a post with no movement in it gives nothing', ev('Passengers are informed the ticket counter opens at Kochi 0900 hrs') === '');
   check('a known ship without its prefix', names('Thilakkam departed Kochi', ['THILAAKKKAM']) === 'Thilakkam');
 
   const post = (id: string, text: string, at: Date) => ({ id, text, postedAt: at.toISOString(), channel: 'lakport' });
