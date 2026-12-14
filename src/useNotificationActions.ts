@@ -8,6 +8,7 @@ import { logOk } from './log';
 import { REFUND_NOTIFICATION } from './expense/refundReminders';
 import { BILL_NOTIFICATION } from './expense/billReminders';
 import { KEYWORD_NOTIFICATION } from './sources/telegramKeywords';
+import { TICKET_NOTIFICATION } from './sources/ticketWatch';
 import { ACTION_DONE, ACTION_TOMORROW } from './reminders';
 
 /** The weekly review reminder carries this instead of an entry id. */
@@ -49,6 +50,12 @@ export function useNotificationActions(ready: boolean) {
         // A cancelled ticket's refund is due: open it to enter the amount.
         if (data?.kind === REFUND_NOTIFICATION && data.expenseId) {
           router.push({ pathname: '/expense/expense', params: { id: data.expenseId, mode: 'edit' } });
+          return;
+        }
+
+        // Tickets were released for a ship you are waiting for.
+        if (data?.kind === TICKET_NOTIFICATION) {
+          router.push('/ticket-alerts' as never);
           return;
         }
 

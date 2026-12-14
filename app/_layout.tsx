@@ -267,6 +267,7 @@ function ThemedApp() {
         <Stack.Screen name="lists" />
         <Stack.Screen name="telegram-alerts" />
         <Stack.Screen name="ships" />
+        <Stack.Screen name="ticket-alerts" />
         <Stack.Screen name="telegram-alert/[id]" />
         <Stack.Screen name="notes" />
         <Stack.Screen name="timeline" />

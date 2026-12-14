@@ -9,6 +9,7 @@ import { getTelegramAutoSyncInterval } from '@/settings';
 import { getSetting } from '@/db/queries';
 import { syncSourcesNow } from './sync';
 import { processNewShipPosts } from './shipTracker';
+import { checkTicketWebsites } from './ticketWatch';
 
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let lastSyncTime = 0;
@@ -72,6 +73,9 @@ export async function checkAndSyncTelegram(force = false): Promise<number> {
     if (newMessagesTotal > 0) {
       void processNewShipPosts({ maxPosts: 400 }).catch((e) => console.warn('[telegram-auto-sync] Ship reading failed:', e));
     }
+
+    // With a ticket reminder on, tracked websites are read again about hourly to catch a notice there.
+    void checkTicketWebsites().catch(() => undefined);
 
     notifyListeners(outcome);
     return newMessagesTotal;

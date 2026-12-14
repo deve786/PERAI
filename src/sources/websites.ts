@@ -333,8 +333,8 @@ export async function refreshWebsite(
 ): Promise<WebsiteData> {
   const db = await getSourcesDb();
 
-  const existing = await db.getFirstAsync<{ url: string; refresh_interval: number; auto_refresh: number }>(
-    'SELECT url, refresh_interval, auto_refresh FROM website_data WHERE id = ? AND deleted = 0',
+  const existing = await db.getFirstAsync<{ url: string; refresh_interval: number; auto_refresh: number; content: string | null; title: string | null }>(
+    'SELECT url, refresh_interval, auto_refresh, content, title FROM website_data WHERE id = ? AND deleted = 0',
     [id]
   );
 
@@ -348,6 +348,16 @@ export async function refreshWebsite(
      WHERE id = ?`,
     [data.title, data.content, data.lastUpdated, id]
   );
+
+  // Ticket reminders: is there a release notice among what is new on the page?
+  if (existing.content) {
+    try {
+      const { scanWebsiteChange } = await import('./ticketWatch');
+      await scanWebsiteChange({ id, url: existing.url, title: data.title ?? existing.title }, existing.content, data.content);
+    } catch (err) {
+      console.warn('[websites] Ticket watch check failed:', err);
+    }
+  }
 
   return {
     ...data,

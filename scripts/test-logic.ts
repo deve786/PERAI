@@ -17,6 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
+import { changedPassages, datesIn, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
   guessDateRange,
@@ -3185,6 +3186,41 @@ section('ship tracker');
     ], [{ key: 'AAA BBBB', kind: 'merge', target: 'AAA BBB', targetName: 'MV Aaa Bbb' }]).length === 1);
   }
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
+}
+
+
+section('ticket reminders');
+{
+  const posted = new Date(2026, 11, 14, 9, 0); // 14 Dec 2026
+  check('tickets released', isTicketRelease('Tickets for MV Corals will be released tomorrow at 10 am') && isTicketRelease('Booking opens today 1000 hrs') && isTicketRelease('TICKET BOOKING STARTED'));
+  check('a closing or sold out notice is not a release', !isTicketRelease('Booking closed for MV Corals') && !isTicketRelease('Tickets sold out') && !isTicketRelease('Tickets not yet available'));
+  check('one clause does not hide another', isTicketRelease('Booking closed for Dec 16.\nTickets for Dec 20 released now.'));
+  check('no ticket word, no release', !isTicketRelease('MV Corals departed Kochi 1000 hrs') && !isTicketRelease('The counter opens at 9'));
+  check('dates, many ways', datesIn('sailing 20/12', posted).join() === '2026-12-20' && datesIn('on 20.12.2026', posted).join() === '2026-12-20' && datesIn('20th Dec', posted).join() === '2026-12-20' && datesIn('December 20', posted).join() === '2026-12-20');
+  check('a range gives every day', datesIn('18-20 Dec', posted).join() === '2026-12-18,2026-12-19,2026-12-20');
+  check('a clock time is not a date', datesIn('opens 10.30 am and 10.12 hrs', posted).length === 0);
+  check('a day early next year', datesIn('sailing 05/01', new Date(2026, 11, 28)).join() === '2027-01-05');
+  check('ports by spelling', placesIn('Kochi to Kvt via Agatti').sort().join() === 'Agatti,Kavaratti,Kochi');
+  check('a ship in any spelling', mentionsShip('Tickets for MV Lakshadweep Sea released', 'LAKSHADWEEP SEA') && mentionsShip('Corals ticket booking', 'CORALS') && mentionsShip('MV Sagar Samraj tickets released', 'SAGAR SAMRAJ'));
+  check('another ship is not this one', !mentionsShip('Tickets for MV Arabian Sea released', 'CORALS'));
+  const w = (o: Partial<{ shipKey: string | null; travelDate: string | null; places: string[] }> = {}) => ({ shipKey: 'CORALS', travelDate: null, places: [], ...o });
+  const m = (t: string, o?: Parameters<typeof w>[0]) => matchTicketRelease(t, w(o), posted);
+  check('ship and release', m('MV Corals ticket booking will open tomorrow 1000 hrs') !== null);
+  check('the wrong ship', m('MV Arabian Sea ticket booking will open tomorrow') === null);
+  check('any ship', m('Ticket booking will open tomorrow', { shipKey: null }) !== null);
+  check('the right day', m('Tickets for MV Corals sailing 20/12 released', { travelDate: '2026-12-20' }) !== null);
+  check('another day is skipped', m('Tickets for MV Corals sailing 24/12 released', { travelDate: '2026-12-20' }) === null);
+  check('no day stated still counts, and says so', m('Tickets for MV Corals released', { travelDate: '2026-12-20' })?.dateStated === false);
+  check('a range covering the day', m('MV Corals tickets released for 18-22 Dec', { travelDate: '2026-12-20' }) !== null);
+  check('places: one named is enough', m('MV Corals tickets released Kochi - Kavaratti', { places: ['Kavaratti', 'Agatti'] })?.places.join() === 'Kavaratti');
+  check('places: none named is skipped', m('MV Corals tickets released Kochi - Minicoy', { places: ['Agatti'] }) === null);
+  check('places: not asked, not needed', m('MV Corals tickets released') !== null);
+  check('the alert shows the release line', m('Notice\nMV Corals tickets released tomorrow\nPlease note', {})?.snippet === 'MV Corals tickets released tomorrow');
+  check('a long post is read a paragraph at a time', m('MV Corals departed Kochi 1000 hrs. '.repeat(40) + '\n\nTickets for MV Arabian Sea released') === null);
+  check('passages new on a website', changedPassages('a\nb\nc', 'a\nb\nc').length === 0 && changedPassages('a line one\nsame', 'a line one\nsame\nTickets for MV Corals released').join('|').includes('Tickets for MV Corals released'));
+  check('a changed line comes with its neighbours', changedPassages('aaa1\naaa2\naaa3\naaa4\naaa5\naaa6', 'aaa1\naaa2\nMV Corals\nTickets released\naaa5\naaa6')[0] === 'aaa1\naaa2\nMV Corals\nTickets released\naaa5\naaa6');
+  check('a watch for a day ends the day after', ticketWatchStatus({ travelDate: '2026-12-20' }, '2026-12-20') === 'watching' && ticketWatchStatus({ travelDate: '2026-12-20' }, '2026-12-21') === 'ended' && ticketWatchStatus({ travelDate: null }, '2030-01-01') === 'watching');
+  check('a watch in words', describeWatch({ shipName: 'MV Corals', travelDate: '2026-12-20', places: ['Kochi'] }, (d) => d) === 'MV Corals · 2026-12-20 · Kochi' && describeWatch({ shipName: null, travelDate: null, places: [] }, (d) => d) === 'Any ship · any date');
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

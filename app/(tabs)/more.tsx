@@ -77,6 +77,15 @@ export default function More() {
               onPress={() => router.push('/ships' as any)}
             />
           </View>
+          <View style={styles.tiles}>
+            <IconTile
+              wide
+              icon="ticket-outline"
+              label="Ticket reminders"
+              sub="Told when tickets for your ship are released"
+              onPress={() => router.push('/ticket-alerts' as any)}
+            />
+          </View>
         </View>
 
         <T size={16} weight="700" sub style={styles.heading}>Money</T>

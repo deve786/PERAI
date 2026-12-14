@@ -212,7 +212,7 @@ function prefixOf(raw: string): string {
  * How many letters a spelling may be off and still be the same ship. Sister ships differ by a few
  * letters ("Sagar Samraj", "Sagar Yuvaraj"), so only long names get three.
  */
-const spellingTolerance = (len: number) => (len >= 13 ? 3 : len >= 8 ? 2 : len >= 5 ? 1 : 0);
+export const spellingTolerance = (len: number) => (len >= 13 ? 3 : len >= 8 ? 2 : len >= 5 ? 1 : 0);
 
 /** The longest known name the words of `key` begin with, spelled close enough, or null. */
 function startsWithKnown(key: string, known: string[]): string | null {

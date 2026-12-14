@@ -1280,6 +1280,12 @@ async function scanForKeywords(): Promise<void> {
   } catch (err) {
     console.warn('[telegram] Keyword scan failed:', err);
   }
+  try {
+    const { scanTicketWatches } = await import('./ticketWatch');
+    await scanTicketWatches({ notify: true });
+  } catch (err) {
+    console.warn('[telegram] Ticket watch scan failed:', err);
+  }
 }
 
 async function syncTelegramChannelOnly(
