@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.60.2',
+    build: 223,
+    type: 'ota',
+    date: '2026-12-14',
+    time: '06:41 AM',
+    highlights: [
+      'Ticket reminders understand the Lakshadweep ticket-booking notices: your ship\'s line, when booking opens, and a reminder 5 minutes before',
+    ],
+  },
+  {
     version: '1.60.1',
     build: 222,
     type: 'ota',
