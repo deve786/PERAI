@@ -102,10 +102,13 @@ export function mentionsShip(text: string, shipKey: string): boolean {
   const want = compact(shipKey);
   if (!want) return false;
   if (want.length >= 6 && compact(text).includes(want)) return true;
-  const tol = spellingTolerance(want.length);
+  // A short name must be spelled right: "Coral" is not "Corals". Only long names allow a slip.
+  const tol = want.length >= 8 ? spellingTolerance(want.length) : 0;
   return findShipMentions(text, [shipKey]).some((m) => {
-    const got = compact(m.key);
-    return got === want || (tol > 0 && Math.abs(got.length - want.length) <= tol && editDistance(got, want) <= tol);
+    // The spelling as written, not the name it was matched to: "Coral" is matched to Corals by the
+    // ship finder, but only a long name may be a slip away from the real one.
+    const written = compact(m.name.replace(/^(MV|MT|MSV|HSC|LCT)\s+/i, ''));
+    return written === want || (tol > 0 && Math.abs(written.length - want.length) <= tol && editDistance(written, want) <= tol);
   });
 }
 

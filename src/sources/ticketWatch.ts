@@ -480,6 +480,8 @@ export async function rescheduleTicketOpenReminders(): Promise<void> {
   }
   for (const r of rows) {
     const opens = new Date(r.opens_at);
+    // A notice that gives only the day ("opens tomorrow") has no hour to count back from.
+    if (opens.getHours() === 0 && opens.getMinutes() === 0) continue;
     const at = new Date(Math.max(Date.now() + 5_000, opens.getTime() - OPEN_LEAD_MINUTES * 60_000));
     await Notifications.scheduleNotificationAsync({
       identifier: openId(r.id),
