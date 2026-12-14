@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.60.1',
+    build: 222,
+    type: 'ota',
+    date: '2026-12-14',
+    time: '06:12 AM',
+    highlights: [
+      'Ticket reminders: websites checked every 15 minutes even with the app closed; Check now button',
+    ],
+  },
+  {
     version: '1.60.0',
     build: 221,
     type: 'ota',
