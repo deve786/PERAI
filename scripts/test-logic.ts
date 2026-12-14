@@ -17,7 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
-import { changedPassages, datesIn, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
+import { changedPassages, datesIn, opensLabel, splitOpening, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
   guessDateRange,
@@ -3184,6 +3184,30 @@ section('ship tracker');
       ev('AAA BBB', 'MV Aaa Bbb', 'departed', 'Kochi', '2026-12-01T06:00:00.000Z', 'p'),
       ev('AAA BBBB', 'MV Aaa Bbbb', 'departed', 'Kochi', '2026-12-01T06:10:00.000Z', 'q'),
     ], [{ key: 'AAA BBBB', kind: 'merge', target: 'AAA BBB', targetName: 'MV Aaa Bbb' }]).length === 1);
+  }
+  // A real notice: one title, one line per ship, with the day booking opens in each.
+  {
+    const notice = [
+      'TICKET BOOKING TIME OF HSC’s ON 14.12.2026',
+      'HSC VALIYAPANI: KVT-AGT-AMN-AGT-KVT  (ETD  From Kavaratti 0630) online ticket booking opens on 13.12.2026 at 1600hrs',
+      'HSC PARALI: MCY-KVT online ticket booking opens on 13.12.2026 at 1615hrs',
+      'HSC CHERIYAPANI:AND-KLT-CHT-AMN-KVT\tonline ticket booking opens on 13.12.2026 at 1630hrs',
+      'HSC  SKIP JACK: KVT-CHT-KLT-AND  online ticket booking opens on 13.12.2026 at 1645hrs',
+      'Note: All sailings are subject to weather conditions.',
+    ].join('\n');
+    const at = new Date(2026, 11, 13, 14, 0);
+    const spec = (shipKey: string | null, travelDate: string | null = null, places: string[] = []) => ({ shipKey, travelDate, places });
+    const label = (m: ReturnType<typeof matchTicketRelease>) => (m?.opensAt ? opensLabel(new Date(m.opensAt)) : 'none');
+    check('the watched ship gets its own line and time', label(matchTicketRelease(notice, spec('PARALI'), at)) === '13 Dec · 4:15 pm' && label(matchTicketRelease(notice, spec('VALIYAPANI'), at)) === '13 Dec · 4:00 pm');
+    check('a name spelled with spaces', label(matchTicketRelease(notice, spec('SKIPJACK'), at)) === '13 Dec · 4:45 pm' && matchTicketRelease(notice, spec('SKIP JACK'), at) !== null);
+    check('the alert is the ship\'s line, not the whole notice', matchTicketRelease(notice, spec('PARALI'), at)?.snippet.startsWith('HSC PARALI') === true);
+    check('a ship not in the notice is not told', matchTicketRelease(notice, spec('CORALS'), at) === null);
+    check('the travel day is the title\'s, not the day booking opens', matchTicketRelease(notice, spec('PARALI', '2026-12-14'), at) !== null && matchTicketRelease(notice, spec('PARALI', '2026-12-13'), at) === null);
+    check('route codes name the places', matchTicketRelease(notice, spec('CHERIYAPANI', null, ['Androth']), at) !== null && matchTicketRelease(notice, spec('PARALI', null, ['Agatti']), at) === null && matchTicketRelease(notice, spec('PARALI', null, ['Minicoy']), at) !== null);
+    check('advice about booking is not a release', !isTicketRelease('Please follow these instructions to avoid any issues while booking your tickets.'));
+    check('opening day and time are split off', splitOpening('booking opens on 13.12.2026 at 1600hrs', at).opensAt?.getHours() === 16 && !/13/.test(splitOpening('booking opens on 13.12.2026 at 1600hrs', at).rest));
+    check('tomorrow with am/pm', splitOpening('tickets will be released tomorrow at 10 am', at).opensAt?.getDate() === 14 && splitOpening('tickets will be released tomorrow at 10 am', at).opensAt?.getHours() === 10);
+    check('the label', opensLabel(new Date(2026, 11, 13, 16, 5)) === '13 Dec · 4:05 pm' && opensLabel(new Date(2026, 11, 13, 0, 0)) === '13 Dec');
   }
   check('relative times', relativeTime(new Date(2026, 11, 2, 12).toISOString(), new Date(2026, 11, 2, 9)) === 'in 3h' && relativeTime(new Date(2026, 11, 2, 8, 55).toISOString(), new Date(2026, 11, 2, 9)) === '5m ago');
 }

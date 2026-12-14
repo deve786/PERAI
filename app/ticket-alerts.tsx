@@ -10,7 +10,7 @@ import { applyBackgroundSync } from '@/sources/telegramBackground';
 import { showSnackbar } from '@/snackbarStore';
 import { relativeTime, FLEET_SHIPS, KNOWN_SHIPS, PORTS, shipKeyOf } from '@/sources/shipLogic';
 import { loadShipData } from '@/sources/shipTracker';
-import { describeWatch, ticketWatchStatus } from '@/sources/ticketLogic';
+import { describeWatch, opensLabel, ticketWatchStatus } from '@/sources/ticketLogic';
 import {
   addTicketWatch,
   checkTicketWebsites,
@@ -240,6 +240,9 @@ export default function TicketAlertsScreen() {
                         </T>
                         {!h.seen ? <View style={[styles.dot, { backgroundColor: c.accent }]} /> : null}
                       </Row>
+                      {h.opensAt ? (
+                        <T size={13} weight="700" style={{ color: c.accent }}>Booking opens {opensLabel(new Date(h.opensAt))}</T>
+                      ) : null}
                       <T size={15} weight="600" numberOfLines={3}>{h.snippet}</T>
                       <T size={12} faint numberOfLines={1}>
                         For {w?.shipName ?? 'any ship'}{h.dateStated ? '' : ' · no date given'}

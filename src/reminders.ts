@@ -150,6 +150,8 @@ async function syncNow(): Promise<void> {
   await scheduleRefundReminders().catch(() => {});
   // Recurring bills and policy premiums, 10, 5, 3, 2 and 1 days before and on the day.
   await scheduleBillReminders().catch(() => {});
+  // Ticket reminders: the "booking opens" alerts the cancel-all took.
+  await import('./sources/ticketWatch').then((m) => m.rescheduleTicketOpenReminders()).catch(() => {});
 }
 
 /** Sunday evening: a nudge to look back at the week (app/review.tsx). */

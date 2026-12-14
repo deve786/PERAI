@@ -7,7 +7,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { getSourcesDb, uuid } from './client';
-import { changedPassages, matchTicketRelease, ticketWatchStatus, type TicketWatchSpec } from './ticketLogic';
+import { changedPassages, matchTicketRelease, opensLabel, ticketWatchStatus, type TicketWatchSpec } from './ticketLogic';
 
 /** Notification data for a ticket alert; tapping one opens the Ticket reminders screen. */
 export const TICKET_NOTIFICATION = 'ticket-release';
@@ -32,6 +32,7 @@ const SCHEMA = `
     snippet TEXT NOT NULL,
     body TEXT NOT NULL,
     date_stated INTEGER NOT NULL DEFAULT 1,
+    opens_at TEXT,
     posted_at TEXT NOT NULL,
     found_at TEXT NOT NULL,
     seen INTEGER NOT NULL DEFAULT 0,
@@ -50,7 +51,14 @@ let ready: Promise<void> | null = null;
 async function db() {
   const d = await getSourcesDb();
   if (!ready) {
-    ready = d.execAsync(SCHEMA).catch((e) => {
+    ready = d
+      .execAsync(SCHEMA)
+      .then(async () => {
+        // Hits saved before booking times were read have no such column.
+        const cols = await d.getAllAsync<{ name: string }>('PRAGMA table_info(ticket_hits)');
+        if (!cols.some((c) => c.name === 'opens_at')) await d.execAsync('ALTER TABLE ticket_hits ADD COLUMN opens_at TEXT');
+      })
+      .catch((e) => {
       ready = null;
       throw e;
     });
@@ -122,10 +130,13 @@ export async function addTicketWatch(input: { shipKey: string | null; shipName: 
 export async function setTicketWatchEnabled(id: string, enabled: boolean): Promise<void> {
   const d = await db();
   await d.runAsync('UPDATE ticket_watches SET enabled = ? WHERE id = ?', [enabled ? 1 : 0, id]);
+  if (!enabled) await cancelOpenReminders(id);
+  else await rescheduleTicketOpenReminders().catch(() => undefined);
 }
 
 export async function removeTicketWatch(id: string): Promise<void> {
   const d = await db();
+  await cancelOpenReminders(id);
   await d.runAsync('DELETE FROM ticket_hits WHERE watch_id = ?', [id]);
   await d.runAsync('DELETE FROM ticket_watches WHERE id = ?', [id]);
 }
@@ -146,6 +157,7 @@ interface Candidate {
   source: 'telegram' | 'website';
   shipName: string | null;
   dateStated: boolean;
+  opensAt: string | null;
 }
 
 /** Strips the markers sync adds around photo and document text, keeping the text itself. */
@@ -192,18 +204,19 @@ export async function scanTicketWatches(opts: { notify: boolean } = { notify: tr
       if (!m) continue;
       const hitId = uuid();
       const res = await d.runAsync(
-        `INSERT OR IGNORE INTO ticket_hits (id, watch_id, source, source_ref, title, snippet, body, date_stated, posted_at, found_at, seen)
-         VALUES (?, ?, 'telegram', ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [hitId, w.id, row.id, row.channel_name || 'Telegram', m.snippet, readable(row.message_text).trim().slice(0, 3000), m.dateStated ? 1 : 0, row.message_date, now, opts.notify && !wasBefore ? 0 : 1]
+        `INSERT OR IGNORE INTO ticket_hits (id, watch_id, source, source_ref, title, snippet, body, date_stated, opens_at, posted_at, found_at, seen)
+         VALUES (?, ?, 'telegram', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [hitId, w.id, row.id, row.channel_name || 'Telegram', m.snippet, readable(row.message_text).trim().slice(0, 3000), m.dateStated ? 1 : 0, m.opensAt, row.message_date, now, opts.notify && !wasBefore ? 0 : 1]
       );
       if (res.changes === 0) continue;
       found += 1;
       if (opts.notify && !wasBefore) {
-        fresh.push({ hitId, watchId: w.id, title: row.channel_name || 'Telegram', snippet: m.snippet, source: 'telegram', shipName: w.shipName, dateStated: m.dateStated });
+        fresh.push({ hitId, watchId: w.id, title: row.channel_name || 'Telegram', snippet: m.snippet, source: 'telegram', shipName: w.shipName, dateStated: m.dateStated, opensAt: m.opensAt });
       }
     }
   }
   if (fresh.length > 0) await ringAlert(fresh);
+  if (found > 0) await rescheduleTicketOpenReminders().catch(() => undefined);
   return found;
 }
 
@@ -213,12 +226,20 @@ const hashOf = (s: string) => {
   return (h >>> 0).toString(36);
 };
 
-/** A tracked website was read again: check what is new on it. Not called for the first read, which is only a baseline. */
-export async function scanWebsiteChange(site: { id: string; url: string; title: string | null }, oldContent: string, newContent: string): Promise<number> {
-  const watches = await activeWatches();
-  if (watches.length === 0) return 0;
+/** What is new on a tracked website's page since the last look. The first look is only a baseline (see `quiet`). */
+export async function scanWebsiteChange(site: { id: string; url: string; title: string | null }, oldContent: string, newContent: string, opts: { quiet?: boolean } = {}): Promise<number> {
   const passages = changedPassages(oldContent, newContent);
-  if (passages.length === 0) return 0;
+  return scanWebsitePassages(site, passages, opts);
+}
+
+/**
+ * Checks passages of a website for a ticket release. `quiet` lists a match without a notification: used
+ * the first time a page is seen, so a notice that was already up when the reminder was made is shown
+ * (with the time booking opens) but does not ring.
+ */
+export async function scanWebsitePassages(site: { id: string; url: string; title: string | null }, passages: string[], opts: { quiet?: boolean } = {}): Promise<number> {
+  const watches = await activeWatches();
+  if (watches.length === 0 || passages.length === 0) return 0;
   const d = await db();
   const now = new Date();
   const fresh: Candidate[] = [];
@@ -229,16 +250,19 @@ export async function scanWebsiteChange(site: { id: string; url: string; title: 
       if (!m) continue;
       const hitId = uuid();
       const res = await d.runAsync(
-        `INSERT OR IGNORE INTO ticket_hits (id, watch_id, source, source_ref, title, snippet, body, date_stated, posted_at, found_at, seen)
-         VALUES (?, ?, 'website', ?, ?, ?, ?, ?, ?, ?, 0)`,
-        [hitId, w.id, `${site.id}:${hashOf(m.snippet)}`, site.title || site.url, m.snippet, passage.slice(0, 3000), m.dateStated ? 1 : 0, now.toISOString(), now.toISOString()]
+        `INSERT OR IGNORE INTO ticket_hits (id, watch_id, source, source_ref, title, snippet, body, date_stated, opens_at, posted_at, found_at, seen)
+         VALUES (?, ?, 'website', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [hitId, w.id, `${site.id}:${hashOf(m.snippet)}`, site.title || site.url, m.snippet, passage.slice(0, 3000), m.dateStated ? 1 : 0, m.opensAt, now.toISOString(), now.toISOString(), opts.quiet ? 1 : 0]
       );
       if (res.changes === 0) continue;
       found += 1;
-      fresh.push({ hitId, watchId: w.id, title: site.title || site.url, snippet: m.snippet, source: 'website', shipName: w.shipName, dateStated: m.dateStated });
+      if (!opts.quiet) {
+        fresh.push({ hitId, watchId: w.id, title: site.title || site.url, snippet: m.snippet, source: 'website', shipName: w.shipName, dateStated: m.dateStated, opensAt: m.opensAt });
+      }
     }
   }
   if (fresh.length > 0) await ringAlert(fresh);
+  if (found > 0) await rescheduleTicketOpenReminders().catch(() => undefined);
   return found;
 }
 
@@ -300,6 +324,38 @@ async function fetchText(url: string, timeoutMs: number): Promise<string | null>
   }
 }
 
+/**
+ * Some sites show their notices from a data feed the page itself loads (the Lakshadweep portal serves them at
+ * /api/v1/alert), so the page's own HTML is empty. When the feed is there, each notice is one block of text.
+ */
+async function fetchNoticeFeed(origin: string): Promise<string[] | null> {
+  const raw = await fetchRaw(`${origin}/api/v1/alert?page=0&limit=20`, 10_000);
+  if (!raw) return null;
+  try {
+    const list = JSON.parse(raw)?.data?.alertList;
+    if (!Array.isArray(list)) return null;
+    return list
+      .map((n: { title?: string; description?: string }) => `${(n.title ?? '').trim()}\n${(n.description ?? '').trim()}`.trim())
+      .filter((b: string) => b.length > 0)
+      .slice(0, 30);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRaw(url: string, timeoutMs: number): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }, signal: controller.signal });
+    return res.ok ? await res.text() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The pages worth looking at on a site: its address, then pages that talk about tickets or notices. */
 async function pagesToWatch(site: { url: string; content: string }): Promise<string[]> {
   const { extractScrapedPages } = await import('./websiteLogic');
@@ -337,11 +393,27 @@ export async function checkTicketWebsites(opts: { force?: boolean; budgetMs?: nu
       'SELECT id, url, title, content FROM website_data WHERE deleted = 0'
     );
     const jobs: { site: (typeof sites)[number]; pageUrl: string }[] = [];
+    let found = 0;
     for (const site of sites) {
+      // The notice feed first: a notice is read whole, so a ship's line keeps its heading.
+      try {
+        const origin = new URL(site.url).origin;
+        const blocks = await fetchNoticeFeed(origin);
+        if (blocks) {
+          const feedUrl = `${origin}/api/v1/alert`;
+          const before = await d.getFirstAsync<{ text: string }>('SELECT text FROM ticket_site_state WHERE page_url = ?', [feedUrl]);
+          await d.runAsync('INSERT OR REPLACE INTO ticket_site_state (page_url, site_id, text, checked_at) VALUES (?, ?, ?, ?)', [feedUrl, site.id, JSON.stringify(blocks), new Date().toISOString()]);
+          const had = new Set<string>(before ? (JSON.parse(before.text) as string[]) : []);
+          const fresh = blocks.filter((b) => !had.has(b));
+          // First look: notices already up are listed quietly. After that, only new or edited ones ring.
+          found += await scanWebsitePassages({ id: site.id, url: `${origin}/alert-announcements`, title: site.title }, fresh, { quiet: !before });
+        }
+      } catch {
+        // A site without a feed is read as a page below.
+      }
       for (const pageUrl of await pagesToWatch(site)) jobs.push({ site, pageUrl });
     }
 
-    let found = 0;
     let next = 0;
     const worker = async () => {
       while (next < jobs.length && next < MAX_PAGES && Date.now() - started < budget) {
@@ -353,7 +425,7 @@ export async function checkTicketWebsites(opts: { force?: boolean; budgetMs?: nu
           'INSERT OR REPLACE INTO ticket_site_state (page_url, site_id, text, checked_at) VALUES (?, ?, ?, ?)',
           [job.pageUrl, job.site.id, text, new Date().toISOString()]
         );
-        if (before) found += await scanWebsiteChange({ id: job.site.id, url: job.pageUrl, title: job.site.title }, before.text, text);
+        found += await scanWebsiteChange({ id: job.site.id, url: job.pageUrl, title: job.site.title }, before ? before.text : '', text, { quiet: !before });
       }
     };
     // A few pages at a time, so a slow site does not use up the time.
@@ -366,6 +438,58 @@ export async function checkTicketWebsites(opts: { force?: boolean; budgetMs?: nu
     return 0;
   } finally {
     checkingSites = false;
+  }
+}
+
+// ---------------------------------------------------------------- "booking opens soon"
+
+const OPEN_LEAD_MINUTES = 5;
+const openId = (hitId: string) => `ticket-open-${hitId}`;
+
+async function cancelOpenReminders(watchId: string): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const d = await db();
+    const rows = await d.getAllAsync<{ id: string }>('SELECT id FROM ticket_hits WHERE watch_id = ?', [watchId]);
+    for (const r of rows) await Notifications.cancelScheduledNotificationAsync(openId(r.id)).catch(() => undefined);
+  } catch {
+    // Nothing scheduled is nothing to cancel.
+  }
+}
+
+/**
+ * A notification a few minutes before booking opens, for every notice that gives the time. Safe to call
+ * again and again: a reminder has a fixed id, so it is replaced, not doubled. The memory reminders
+ * cancel every scheduled notification when they refresh, so they call this to put these back.
+ */
+export async function rescheduleTicketOpenReminders(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const perms = await Notifications.getPermissionsAsync();
+  if (!perms.granted) return;
+  const d = await db();
+  const now = new Date().toISOString();
+  const rows = await d.getAllAsync<{ id: string; opens_at: string; snippet: string; ship_name: string | null }>(
+    `SELECT h.id, h.opens_at, h.snippet, w.ship_name
+       FROM ticket_hits h JOIN ticket_watches w ON w.id = h.watch_id
+      WHERE h.opens_at IS NOT NULL AND h.opens_at > ? AND w.enabled = 1`,
+    [now]
+  );
+  if (rows.length === 0) return;
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(CHANNEL_ID, { name: 'Ticket release alerts', importance: Notifications.AndroidImportance.HIGH, enableVibrate: true });
+  }
+  for (const r of rows) {
+    const opens = new Date(r.opens_at);
+    const at = new Date(Math.max(Date.now() + 5_000, opens.getTime() - OPEN_LEAD_MINUTES * 60_000));
+    await Notifications.scheduleNotificationAsync({
+      identifier: openId(r.id),
+      content: {
+        title: `Booking opens ${at.getTime() < opens.getTime() - 60_000 ? `in ${OPEN_LEAD_MINUTES} minutes` : 'now'}${r.ship_name ? ` · ${r.ship_name}` : ''}`,
+        body: r.snippet,
+        data: { kind: TICKET_NOTIFICATION, hitId: r.id },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL_ID },
+    }).catch(() => undefined);
   }
 }
 
@@ -391,7 +515,7 @@ async function ringAlert(hits: Candidate[]) {
       const one = batch.length === 1 ? batch[0] : null;
       const title = one ? `Tickets released${one.shipName ? ` · ${one.shipName}` : ''}` : `${batch.length} ticket release notices`;
       const body = one
-        ? `${one.snippet}${one.dateStated ? '' : ' (no date given)'}\n${one.source === 'telegram' ? 'Telegram' : 'Website'} · ${one.title}`
+        ? `${one.opensAt ? `Booking opens ${opensLabel(new Date(one.opensAt))}\n` : ''}${one.snippet}${one.dateStated ? '' : ' (no date given)'}\n${one.source === 'telegram' ? 'Telegram' : 'Website'} · ${one.title}`
         : batch.map((h) => h.snippet).join('\n').slice(0, 300);
       await Notifications.scheduleNotificationAsync({
         content: { title, body, data: { kind: TICKET_NOTIFICATION, hitId: one ? one.hitId : null } },
@@ -413,17 +537,19 @@ export interface TicketHit {
   snippet: string;
   body: string;
   dateStated: boolean;
+  /** When booking opens, if the notice says (ISO). */
+  opensAt: string | null;
   postedAt: string;
   seen: boolean;
 }
 
 export async function listTicketHits(limit = 100): Promise<TicketHit[]> {
   const d = await db();
-  const rows = await d.getAllAsync<{ id: string; watch_id: string; source: 'telegram' | 'website'; title: string; snippet: string; body: string; date_stated: number; posted_at: string; seen: number }>(
-    'SELECT id, watch_id, source, title, snippet, body, date_stated, posted_at, seen FROM ticket_hits ORDER BY posted_at DESC LIMIT ?',
+  const rows = await d.getAllAsync<{ id: string; watch_id: string; source: 'telegram' | 'website'; title: string; snippet: string; body: string; date_stated: number; opens_at: string | null; posted_at: string; seen: number }>(
+    'SELECT id, watch_id, source, title, snippet, body, date_stated, opens_at, posted_at, seen FROM ticket_hits ORDER BY posted_at DESC LIMIT ?',
     [limit]
   );
-  return rows.map((r) => ({ id: r.id, watchId: r.watch_id, source: r.source, title: r.title, snippet: r.snippet, body: r.body, dateStated: r.date_stated === 1, postedAt: r.posted_at, seen: r.seen === 1 }));
+  return rows.map((r) => ({ id: r.id, watchId: r.watch_id, source: r.source, title: r.title, snippet: r.snippet, body: r.body, dateStated: r.date_stated === 1, opensAt: r.opens_at, postedAt: r.posted_at, seen: r.seen === 1 }));
 }
 
 export async function markTicketHitsSeen(): Promise<void> {
