@@ -1,16 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { BottomSheet } from '@/components/BottomSheet';
 import { notificationsAllowed } from '@/reminders';
+import { getTelegramAutoSyncInterval } from '@/settings';
+import { applyBackgroundSync } from '@/sources/telegramBackground';
 import { showSnackbar } from '@/snackbarStore';
 import { relativeTime, FLEET_SHIPS, KNOWN_SHIPS, PORTS, shipKeyOf } from '@/sources/shipLogic';
 import { loadShipData } from '@/sources/shipTracker';
 import { describeWatch, ticketWatchStatus } from '@/sources/ticketLogic';
 import {
   addTicketWatch,
+  checkTicketWebsites,
   listTicketHits,
   listTicketWatches,
   markTicketHitsSeen,
@@ -56,6 +59,28 @@ export default function TicketAlertsScreen() {
   const [pickingDay, setPickingDay] = useState(false);
   const [places, setPlaces] = useState<string[]>([]);
 
+  const [checking, setChecking] = useState(false);
+
+  /** Keeps the 15-minute background check in step with the reminders that are on. */
+  const syncBackground = useCallback(async () => {
+    try {
+      await applyBackgroundSync(await getTelegramAutoSyncInterval());
+    } catch {
+      // Not every install can run background checks.
+    }
+  }, []);
+
+  const checkNow = async () => {
+    setChecking(true);
+    try {
+      await scanTicketWatches({ notify: true });
+      await checkTicketWebsites({ force: true });
+      await load();
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const load = useCallback(async () => {
     setWatches(await listTicketWatches());
     setHits(await listTicketHits());
@@ -89,6 +114,7 @@ export default function TicketAlertsScreen() {
     setAllowed(await notificationsAllowed(true));
     await addTicketWatch({ shipKey: ship.key, shipName: ship.name, travelDate: anyDay ? null : day, places });
     await load();
+    void syncBackground();
     showSnackbar({ message: 'Reminder set. You will be told when tickets are released.' });
   };
 
@@ -100,6 +126,7 @@ export default function TicketAlertsScreen() {
       onAction: () => setHidden((h) => { const n = new Set(h); n.delete(w.id); return n; }),
       onCommit: async () => {
         await removeTicketWatch(w.id);
+        void syncBackground();
         setHidden((h) => { const n = new Set(h); n.delete(w.id); return n; });
         await load();
       },
@@ -110,6 +137,7 @@ export default function TicketAlertsScreen() {
     await setTicketWatchEnabled(w.id, on);
     if (on) await scanTicketWatches({ notify: false }).catch(() => undefined);
     await load();
+    void syncBackground();
   };
 
   const visible = watches.filter((w) => !hidden.has(w.id));
@@ -123,7 +151,22 @@ export default function TicketAlertsScreen() {
 
   return (
     <Screen>
-      <TopBar title="Ticket reminders" subtitle="Told when tickets for your ship are released" onBack={() => router.back()} />
+      <TopBar
+        title="Ticket reminders"
+        subtitle="Telegram and websites, checked about every 15 minutes"
+        onBack={() => router.back()}
+        right={
+          <Pressable
+            onPress={checkNow}
+            disabled={checking}
+            accessibilityRole="button"
+            accessibilityLabel="Check now"
+            style={[styles.roundBtn, { backgroundColor: c.well }]}
+          >
+            {checking ? <ActivityIndicator size="small" color={c.sub} /> : <Ionicons name="refresh" size={18} color={c.text} />}
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={styles.body}>
         {!allowed ? (
           <View style={[styles.note, { backgroundColor: c.well }]}>
@@ -135,6 +178,10 @@ export default function TicketAlertsScreen() {
         ) : null}
 
         <Button title="New reminder" icon="add" onPress={openForm} />
+        <T size={12} sub style={{ lineHeight: 17, marginTop: -4 }}>
+          Checked about every 15 minutes, even with the app closed. Android decides the exact moments, and a phone in battery
+          saver may check less often.
+        </T>
 
         {visible.length === 0 ? (
           <Empty
@@ -321,6 +368,7 @@ export default function TicketAlertsScreen() {
 const styles = StyleSheet.create({
   body: { padding: 16, paddingBottom: 48, gap: 14 },
   note: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: radius.md, alignItems: 'flex-start' },
+  roundBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   icon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   heading: { marginTop: 8, marginLeft: 4, letterSpacing: 0.4, textTransform: 'uppercase' },
   dot: { width: 8, height: 8, borderRadius: 4 },

@@ -15,8 +15,9 @@ import { initDatabase } from '@/db/client';
 import { getSetting } from '@/db/queries';
 import { getTelegramAutoSyncInterval } from '@/settings';
 import { initSourcesDb } from './client';
-import { backgroundMinutes } from './syncInterval';
+import { BACKGROUND_MIN_MINUTES, backgroundMinutes } from './syncInterval';
 import { processNewShipPosts } from './shipTracker';
+import { checkTicketWebsites, hasActiveTicketWatches } from './ticketWatch';
 import { setLightSync, syncAllActiveTelegramChannels } from './telegram';
 
 export const TELEGRAM_BACKGROUND_TASK = 'perai-telegram-keyword-sync';
@@ -49,13 +50,17 @@ export const backgroundSupported = taskManager !== null && backgroundTask !== nu
 async function runOnce(): Promise<void> {
   await initDatabase();
   await initSourcesDb();
-  if ((await getTelegramAutoSyncInterval()) <= 0) return;
-  const token = (await getSetting('telegram_bot_token')) || '';
-  // Only new posts and keyword checks: the long photo/PDF backfill waits for the app to be open.
-  setLightSync(true);
-  const { newMessagesTotal } = await syncAllActiveTelegramChannels(token);
-  // Ship movements in the new posts, a small amount only: the task has little time.
-  if (newMessagesTotal > 0) await processNewShipPosts({ maxPosts: 100 }).catch(() => undefined);
+  // Ticket reminders: look at the tracked websites (the check skips itself when it ran a moment ago).
+  const sites = checkTicketWebsites({ budgetMs: 20_000 }).catch(() => 0);
+  if ((await getTelegramAutoSyncInterval()) > 0) {
+    const token = (await getSetting('telegram_bot_token')) || '';
+    // Only new posts and keyword checks: the long photo/PDF backfill waits for the app to be open.
+    setLightSync(true);
+    const { newMessagesTotal } = await syncAllActiveTelegramChannels(token);
+    // Ship movements in the new posts, a small amount only: the task has little time.
+    if (newMessagesTotal > 0) await processNewShipPosts({ maxPosts: 100 }).catch(() => undefined);
+  }
+  await sites;
 }
 
 // A task has to be defined as the app's code loads, before the system can run it.
@@ -90,7 +95,10 @@ export async function applyBackgroundSync(settingMinutes: number): Promise<Backg
     if (status !== backgroundTask.BackgroundTaskStatus.Available) return 'restricted';
     // Registered again each time so a changed interval takes hold.
     await backgroundTask.unregisterTaskAsync(TELEGRAM_BACKGROUND_TASK).catch(() => {});
-    const minutes = backgroundMinutes(settingMinutes);
+    // A ticket reminder needs the websites looked at every 15 minutes, whatever the Telegram wait is.
+    const waiting = await hasActiveTicketWatches();
+    const base = backgroundMinutes(settingMinutes);
+    const minutes = waiting ? Math.min(base ?? BACKGROUND_MIN_MINUTES, BACKGROUND_MIN_MINUTES) : base;
     if (minutes === null) return 'off';
     await backgroundTask.registerTaskAsync(TELEGRAM_BACKGROUND_TASK, { minimumInterval: minutes });
     return 'on';

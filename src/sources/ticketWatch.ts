@@ -38,6 +38,12 @@ const SCHEMA = `
     UNIQUE(watch_id, source, source_ref)
   );
   CREATE INDEX IF NOT EXISTS idx_ticket_hits_posted ON ticket_hits (posted_at);
+  CREATE TABLE IF NOT EXISTS ticket_site_state (
+    page_url TEXT PRIMARY KEY NOT NULL,
+    site_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+  );
 `;
 
 let ready: Promise<void> | null = null;
@@ -238,31 +244,126 @@ export async function scanWebsiteChange(site: { id: string; url: string; title: 
 
 // ---------------------------------------------------------------- websites, while tickets are awaited
 
-let checkingSites = false;
-/** With a watch on, tracked websites are read again at least this often (the usual wait is a day). */
-const SITE_RECHECK_MS = 60 * 60 * 1000;
+/** Are there reminders that are on and still worth watching? (Decides whether background checks run.) */
+export async function hasActiveTicketWatches(): Promise<boolean> {
+  try {
+    return (await activeWatches()).length > 0;
+  } catch {
+    return false;
+  }
+}
 
-/** Re-reads tracked websites that are due, so a notice posted there is noticed within about an hour. */
-export async function checkTicketWebsites(): Promise<number> {
+/** How often tracked websites are looked at while a reminder is on. Android runs background work every 15 minutes at best. */
+export const WEBSITE_CHECK_MINUTES = 15;
+const LAST_CHECK_KEY = 'ticket_web_checked_at';
+const PAGES_PER_SITE = 5;
+const MAX_PAGES = 12;
+const MAX_STORED_CHARS = 150_000;
+
+async function fetchText(url: string, timeoutMs: number): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const type = (res.headers.get('content-type') || '').toLowerCase();
+    const raw = await res.text();
+    if (!raw || raw.length > 5 * 1024 * 1024) return null;
+    if (type.includes('json')) {
+      // A notice served as data: every text value on a line of its own.
+      const lines: string[] = [];
+      const walk = (v: unknown) => {
+        if (typeof v === 'string') lines.push(v);
+        else if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === 'object') Object.values(v as Record<string, unknown>).forEach(walk);
+      };
+      try {
+        walk(JSON.parse(raw));
+      } catch {
+        return null;
+      }
+      return lines.join('\n').slice(0, MAX_STORED_CHARS);
+    }
+    if (type && !type.includes('html') && !type.includes('text/plain')) return null;
+    const { extractTextFromHtml } = await import('./websiteLogic');
+    return extractTextFromHtml(raw).slice(0, MAX_STORED_CHARS);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The pages worth looking at on a site: its address, then pages that talk about tickets or notices. */
+async function pagesToWatch(site: { url: string; content: string }): Promise<string[]> {
+  const { extractScrapedPages } = await import('./websiteLogic');
+  const known = extractScrapedPages(site.content, site.url);
+  const relevant = /ticket|booking|notice|announce|alert|schedule|sailing|voyage|passenger/i;
+  const ranked = [...known].sort((a, b) => Number(relevant.test(b.content)) - Number(relevant.test(a.content)) || a.pageNumber - b.pageNumber);
+  return [...new Set([site.url, ...ranked.map((p) => p.url)])].slice(0, PAGES_PER_SITE);
+}
+
+let checkingSites = false;
+
+/**
+ * Looks at the tracked websites' pages again and reports a ticket release among what changed since the
+ * last look. The first look at a page is only a baseline. Safe to call often: it does nothing until
+ * 15 minutes have passed (or `force`), and only when a reminder is on. `budgetMs` limits the time,
+ * for the background where there is little.
+ */
+export async function checkTicketWebsites(opts: { force?: boolean; budgetMs?: number } = {}): Promise<number> {
   if (checkingSites) return 0;
   checkingSites = true;
   try {
-    if ((await activeWatches()).length === 0) return 0;
-    const d = await getSourcesDb();
-    const sites = await d.getAllAsync<{ id: string; last_updated: string }>('SELECT id, last_updated FROM website_data WHERE deleted = 0');
-    const due = sites.filter((s) => Date.now() - Date.parse(s.last_updated) >= SITE_RECHECK_MS).slice(0, 3);
-    if (due.length === 0) return 0;
-    const { refreshWebsite } = await import('./websites');
-    let n = 0;
-    for (const s of due) {
-      try {
-        await refreshWebsite(s.id);
-        n += 1;
-      } catch {
-        // One site being down must not stop the others.
-      }
+    if (!(await hasActiveTicketWatches())) return 0;
+    const { getSetting, setSetting } = await import('../db/queries');
+    if (!opts.force) {
+      const last = Date.parse((await getSetting(LAST_CHECK_KEY)) || '');
+      // A little under 15 minutes, so a background run that comes slightly early is not skipped.
+      if (Number.isFinite(last) && Date.now() - last < (WEBSITE_CHECK_MINUTES - 1) * 60_000) return 0;
     }
-    return n;
+    await setSetting(LAST_CHECK_KEY, new Date().toISOString());
+
+    const started = Date.now();
+    const budget = opts.budgetMs ?? 60_000;
+    const d = await db();
+    const sites = await d.getAllAsync<{ id: string; url: string; title: string | null; content: string }>(
+      'SELECT id, url, title, content FROM website_data WHERE deleted = 0'
+    );
+    const jobs: { site: (typeof sites)[number]; pageUrl: string }[] = [];
+    for (const site of sites) {
+      for (const pageUrl of await pagesToWatch(site)) jobs.push({ site, pageUrl });
+    }
+
+    let found = 0;
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length && next < MAX_PAGES && Date.now() - started < budget) {
+        const job = jobs[next++];
+        const text = await fetchText(job.pageUrl, 10_000);
+        if (text === null) continue;
+        const before = await d.getFirstAsync<{ text: string }>('SELECT text FROM ticket_site_state WHERE page_url = ?', [job.pageUrl]);
+        await d.runAsync(
+          'INSERT OR REPLACE INTO ticket_site_state (page_url, site_id, text, checked_at) VALUES (?, ?, ?, ?)',
+          [job.pageUrl, job.site.id, text, new Date().toISOString()]
+        );
+        if (before) found += await scanWebsiteChange({ id: job.site.id, url: job.pageUrl, title: job.site.title }, before.text, text);
+      }
+    };
+    // A few pages at a time, so a slow site does not use up the time.
+    await Promise.all([worker(), worker(), worker()]);
+    // Pages of sites that are no longer tracked are forgotten.
+    await d.runAsync('DELETE FROM ticket_site_state WHERE site_id NOT IN (SELECT id FROM website_data WHERE deleted = 0)');
+    return found;
+  } catch (err) {
+    console.warn('[ticket-watch] Website check failed:', err);
+    return 0;
   } finally {
     checkingSites = false;
   }

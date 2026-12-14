@@ -40,6 +40,8 @@ function notifyListeners(outcome: { newMessagesTotal: number; syncedAt: string }
  * Checks if auto-sync interval has elapsed and executes incremental sync.
  */
 export async function checkAndSyncTelegram(force = false): Promise<number> {
+  // With a ticket reminder on, tracked websites are looked at every 15 minutes (it does nothing in between).
+  void checkTicketWebsites().catch(() => undefined);
   if (isSyncing && Date.now() - syncStartedAt < STUCK_AFTER_MS) return 0;
   isSyncing = true;
   syncStartedAt = Date.now();
@@ -73,9 +75,6 @@ export async function checkAndSyncTelegram(force = false): Promise<number> {
     if (newMessagesTotal > 0) {
       void processNewShipPosts({ maxPosts: 400 }).catch((e) => console.warn('[telegram-auto-sync] Ship reading failed:', e));
     }
-
-    // With a ticket reminder on, tracked websites are read again about hourly to catch a notice there.
-    void checkTicketWebsites().catch(() => undefined);
 
     notifyListeners(outcome);
     return newMessagesTotal;
