@@ -11,7 +11,8 @@ import { listDoctors } from '../doctors/queries';
 import { listHospitals } from '../hospitals/queries';
 import { defaultDocType, type VisitFormValues } from '../visits/schema';
 import type { DetectedFields } from '../visits/types';
-import { extractOpTicketFields } from './extractOpTicketFields';
+import { aiTicketAvailable, readTicketWithAi } from './aiTicket';
+import { extractOpTicketFields, type ExtractedFields } from './extractOpTicketFields';
 import { recognizeText } from './recognize';
 
 export interface ScanIntake {
@@ -22,6 +23,8 @@ export interface ScanIntake {
   /** Doctor name read from the ticket that matched no saved doctor. */
   doctorSuggestion: string | null;
   dismissDoctorSuggestion: () => void;
+  /** Set when the on-device read found little (handwriting): offers the optional AI read. */
+  aiOffer: { busy: boolean; run: () => void; dismiss: () => void } | null;
 }
 
 /**
@@ -44,8 +47,13 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
   const [doctorSuggestion, setDoctorSuggestion] = useState<string | null>(null);
 
   /** Returns how many form fields were filled in. */
-  const applyExtraction = (text: string): number => {
-    const found = extractOpTicketFields(text, hospitalsRef.current, doctorsRef.current);
+  const [aiDoc, setAiDoc] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+
+  const applyExtraction = (text: string): number =>
+    applyFound(extractOpTicketFields(text, hospitalsRef.current, doctorsRef.current));
+
+  const applyFound = (found: ExtractedFields): number => {
     const values = form.getValues();
     const flags: DetectedFields = {};
 
@@ -162,11 +170,46 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
       const filled = applyExtraction(d.ocrText);
       if (filled > 0) toast.success('Filled in details from the OP ticket. Please check them.');
       else toast.info('Read the ticket but found no new details to fill in.');
+      if (filled < 2 && aiTicketAvailable()) setAiDoc(d.key);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docs]);
 
+  const runAi = () => {
+    const doc = form.getValues('docs').find((x) => x.key === aiDoc);
+    if (!doc || aiBusy) return;
+    setAiBusy(true);
+    readTicketWithAi(doc.uri)
+      .then(({ fields, transcript }) => {
+        // Match the names it read against the saved hospitals and doctors first.
+        const lines = [fields.hospitalName, fields.doctorName, transcript].filter(Boolean);
+        const matched = extractOpTicketFields(
+          lines.join('\n'),
+          hospitalsRef.current,
+          doctorsRef.current,
+        );
+        const merged: ExtractedFields = { ...fields };
+        if (matched.hospitalId) {
+          merged.hospitalId = matched.hospitalId;
+          delete merged.hospitalName;
+        }
+        if (matched.doctorId) {
+          merged.doctorId = matched.doctorId;
+          delete merged.doctorName;
+        }
+        const filled = applyFound(merged);
+        setAiDoc(null);
+        if (filled > 0) toast.success('Filled in details read by AI. Please check them.');
+        else toast.info('The AI could not find any new details on this photo.');
+      })
+      .catch(() =>
+        toast.error('Could not read the photo with AI. Check the internet and try again.'),
+      )
+      .finally(() => setAiBusy(false));
+  };
+
   return {
+    aiOffer: aiDoc ? { busy: aiBusy, run: runAi, dismiss: () => setAiDoc(null) } : null,
     detected,
     hospitalSuggestion: suggestion,
     dismissSuggestion: () => setSuggestion(null),

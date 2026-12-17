@@ -21,7 +21,7 @@ interface Captured {
 
 export default function ScanScreen() {
   const router = useRouter();
-  const { pick } = useLocalSearchParams<{ pick?: string }>();
+  const { src } = useLocalSearchParams<{ src?: string | string[] }>();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
@@ -49,35 +49,37 @@ export default function ScanScreen() {
     }
   };
 
-  /** Returns false when nothing was chosen. */
-  const fromGallery = async (): Promise<boolean> => {
+  const fromGallery = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-    if (res.canceled || res.assets.length === 0) return false;
+    if (res.canceled || res.assets.length === 0) return;
     setBusy(true);
     try {
       setCaptured(await normalize(res.assets[0].uri));
-      return true;
     } catch {
       toast.error('Could not open that photo. Please try another.');
-      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  // "Add photo" opens the gallery straight away, then the same crop screen as a camera photo.
-  const galleryFirst = pick === 'gallery';
-  const autoPicked = useRef(false);
+  // "Add photo" has already picked the photo; open it straight in the crop screen.
+  const startUri = Array.isArray(src) ? src[0] : src;
+  const opened = useRef(false);
   useEffect(() => {
-    if (!galleryFirst || autoPicked.current) return;
-    autoPicked.current = true;
-    void fromGallery().then((ok) => {
-      if (!ok) router.back();
-    });
+    if (!startUri || opened.current) return;
+    opened.current = true;
+    setBusy(true);
+    normalize(startUri)
+      .then(setCaptured)
+      .catch(() => {
+        toast.error('Could not open that photo. Please try another.');
+        router.back();
+      })
+      .finally(() => setBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [galleryFirst]);
+  }, [startUri]);
 
-  if (galleryFirst && !captured) {
+  if (startUri && !captured) {
     return (
       <View className="flex-1 items-center justify-center bg-black">
         <Stack.Screen options={{ headerShown: false }} />
@@ -112,7 +114,7 @@ export default function ScanScreen() {
           height={captured.height}
           onRetake={() => {
             setCaptured(null);
-            if (galleryFirst) router.back();
+            if (startUri) router.back();
           }}
           onDone={({ uri }) => {
             useScanStore.getState().push({ uri, mimeType: 'image/jpeg' });

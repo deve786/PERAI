@@ -22,6 +22,14 @@ export async function pickPhotos(): Promise<PickedFile[]> {
   }));
 }
 
+/** Choose ONE photo from the gallery (it is then cropped before it is added). */
+export async function pickOnePhoto(): Promise<PickedFile | null> {
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+  if (res.canceled || res.assets.length === 0) return null;
+  const a = res.assets[0];
+  return { uri: a.uri, mimeType: a.mimeType ?? 'image/jpeg', name: a.fileName ?? undefined };
+}
+
 /** System camera capture (used until the in-app scanner screen). */
 export async function takePhoto(): Promise<PickedFile | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();

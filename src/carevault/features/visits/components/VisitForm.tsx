@@ -14,6 +14,7 @@ import { strings } from '@cv/lib/strings';
 import { toast } from '@cv/store/toast';
 import { AiOfferCard } from '../../ai/components/AiOfferCard';
 import { DocumentDraftList } from '../../documents/components/DocumentDraftList';
+import { pickOnePhoto } from '../../documents/pickers';
 import { DoctorFormSheet } from '../../doctors/components/DoctorFormSheet';
 import { listDoctors } from '../../doctors/queries';
 import { ExpenseRows } from '../../expenses/components/ExpenseRows';
@@ -57,6 +58,7 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
     dismissSuggestion,
     doctorSuggestion,
     dismissDoctorSuggestion,
+    aiOffer,
   } = useScanIntake(form);
   const navigation = useNavigation();
   const {
@@ -178,12 +180,40 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
             value={field.value}
             onChange={field.onChange}
             onScan={() => router.push('/carevault/scan')}
-            onPickPhoto={() => router.push('/carevault/scan?pick=gallery')}
+            onPickPhoto={async () => {
+              const photo = await pickOnePhoto();
+              if (photo) router.push({ pathname: '/carevault/scan', params: { src: photo.uri } });
+            }}
           />
         )}
       />
 
       {docsCount > 0 ? <AiOfferCard /> : null}
+      {aiOffer ? (
+        <View className="gap-3 rounded-card border border-accent bg-accent-soft p-4 dark:bg-neutral-900">
+          <Text className="text-lg font-semibold text-neutral-900 dark:text-neutral-50">
+            Couldn’t read this paper on the phone
+          </Text>
+          <Text className="text-base text-neutral-700 dark:text-neutral-300">
+            Handwriting is hard for the on-phone reader. The AI can read it and fill the form. This
+            sends only this one photo to Google Gemini.
+          </Text>
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <Button title="Read with AI" fullWidth loading={aiOffer.busy} onPress={aiOffer.run} />
+            </View>
+            <View className="flex-1">
+              <Button
+                title="No thanks"
+                variant="secondary"
+                fullWidth
+                disabled={aiOffer.busy}
+                onPress={aiOffer.dismiss}
+              />
+            </View>
+          </View>
+        </View>
+      ) : null}
 
       <SectionTitle>Visit</SectionTitle>
       <Controller
