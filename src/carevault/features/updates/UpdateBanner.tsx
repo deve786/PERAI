@@ -68,7 +68,19 @@ export function UpdateBanner() {
         entering={FadeInUp.duration(200)}
         exiting={FadeOutUp.duration(150)}
         accessibilityLiveRegion="polite"
-        className="w-full max-w-md flex-row items-center gap-3 rounded-field bg-teal-700 px-4 py-2 shadow-lg"
+        // Plain styles: className is not applied to a Reanimated view.
+        style={{
+          width: '100%',
+          maxWidth: 480,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 8,
+          borderRadius: 14,
+          backgroundColor: '#0F766E',
+          elevation: 6,
+        }}
       >
         <Download size={22} color="#FFFFFF" />
         <View className="flex-1">

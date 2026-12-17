@@ -105,9 +105,16 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
       );
       toast.info('Detected a fee and added it as an expense — please check.');
     }
+    let medicinesAdded = 0;
+    if (found.medicines?.length && values.medicines.length === 0) {
+      form.setValue('medicines', found.medicines, { shouldDirty: true });
+      medicinesAdded = found.medicines.length;
+    }
     if (Object.keys(flags).length > 0) setDetected((d) => ({ ...d, ...flags }));
     const filled =
-      Object.keys(flags).length + (found.feePaise && values.expenses.length === 0 ? 1 : 0);
+      Object.keys(flags).length +
+      (found.feePaise && values.expenses.length === 0 ? 1 : 0) +
+      medicinesAdded;
     return filled;
   };
 

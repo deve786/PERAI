@@ -162,7 +162,7 @@ export default function VisitDetail() {
 
       {tab === 'overview' ? <OverviewTab d={d} related={related.data ?? []} /> : null}
       {tab === 'papers' ? <PapersTab d={d} onAdd={() => setAdding(true)} /> : null}
-      {tab === 'medicines' ? <MedicinesTab visitId={v.id} /> : null}
+      {tab === 'medicines' ? <MedicinesTab visitId={v.id} profileId={v.profileId} onChanged={counts.refresh} /> : null}
       {tab === 'labs' ? <LabsTab visitId={v.id} visitDate={v.visitDate} /> : null}
       {tab === 'voice' ? <VoiceTab visitId={v.id} /> : null}
       {tab === 'costs' ? (

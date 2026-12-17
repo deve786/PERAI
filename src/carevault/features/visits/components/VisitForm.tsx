@@ -24,6 +24,7 @@ import { useScanIntake } from '../../ocr/useScanIntake';
 import { useProfiles } from '../../profiles/hooks';
 import { listSavedDepartments } from '../departments';
 import type { VisitFormValues } from '../schema';
+import { MedicineRows } from './MedicineRows';
 import { TagInput } from './TagInput';
 
 /** Minimal typing for the `beforeRemove` event (not part of expo-router's generic typings). */
@@ -114,8 +115,18 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
   );
 
   const onInvalid = (errs: typeof errors) => {
-    const first = Object.values(errs)[0] as { message?: string } | undefined;
-    toast.error(first?.message || 'Please check the highlighted fields.');
+    // Errors can be nested (a medicine in the list), so look for the first message at any depth.
+    const find = (node: unknown): string | undefined => {
+      if (!node || typeof node !== 'object') return undefined;
+      const msg = (node as { message?: unknown }).message;
+      if (typeof msg === 'string' && msg) return msg;
+      for (const child of Object.values(node as object)) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    toast.error(find(errs) || 'Please check the highlighted fields.');
   };
 
   // Departments used before come first, then the built-in list; typing filters both.
@@ -439,6 +450,13 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
           )}
         />
       ) : null}
+
+      <SectionTitle>Medicines</SectionTitle>
+      <Controller
+        control={control}
+        name="medicines"
+        render={({ field }) => <MedicineRows value={field.value} onChange={field.onChange} />}
+      />
 
       <SectionTitle>Expenses</SectionTitle>
       <Controller

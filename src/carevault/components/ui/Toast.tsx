@@ -44,11 +44,27 @@ export function ToastHost() {
         entering={FadeInDown.duration(180)}
         exiting={FadeOutDown.duration(150)}
         accessibilityLiveRegion="polite"
-        className="min-h-12 w-full max-w-md flex-row items-center gap-3 rounded-field px-4 py-2"
-        style={{ backgroundColor: colors.ink }}
+        // Plain styles on purpose: className is not applied to a Reanimated view, which is what
+        // made this toast collapse into a narrow, wrapped box.
+        style={{
+          width: '100%',
+          maxWidth: 480,
+          minHeight: 48,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 8,
+          borderRadius: 14,
+          backgroundColor: colors.ink,
+          shadowColor: '#000',
+          shadowOpacity: 0.25,
+          shadowRadius: 10,
+          shadowOffset: { width: 0, height: 3 },
+        }}
       >
         <Icon size={22} color={iconColor[current.kind]} />
-        <Text className="flex-1 text-base" style={{ color: colors.paper }}>
+        <Text className="text-base" style={{ flex: 1, flexShrink: 1, color: colors.paper }}>
           {current.text}
         </Text>
         {current.actionLabel ? (
@@ -60,7 +76,7 @@ export function ToastHost() {
               dismiss();
             }}
           >
-            <Text className="text-base font-semibold text-teal-300 dark:text-teal-700">
+            <Text className="text-base font-semibold" style={{ color: iconColor.success }}>
               {current.actionLabel}
             </Text>
           </Pressable>
@@ -71,7 +87,9 @@ export function ToastHost() {
             className="h-12 w-8 items-center justify-center"
             onPress={dismiss}
           >
-            <Text className="text-lg text-neutral-400">×</Text>
+            <Text className="text-lg" style={{ color: colors.paper, opacity: 0.6 }}>
+              ×
+            </Text>
           </Pressable>
         )}
       </Animated.View>

@@ -3,6 +3,8 @@ import { File } from 'expo-file-system';
 
 import { EXTRACT_MODEL, getClient, hasApiKey } from '@/ai/client';
 
+import { draftFromPrescription } from '../medicines/model';
+import { parseDuration } from '../medicines/shorthand';
 import type { ExtractedFields } from './extractOpTicketFields';
 
 /** What the AI is asked to return for a hospital paper. Every key may be null. */
@@ -17,6 +19,15 @@ export interface AiTicketJson {
   diagnosis?: string | null;
   advice?: string | null;
   feeRupees?: number | null;
+  medicines?:
+    | {
+        name?: string | null;
+        strength?: string | null;
+        frequency?: string | null;
+        days?: number | null;
+        instructions?: string | null;
+      }[]
+    | null;
 }
 
 const PROMPT = `You read a photo of a hospital outpatient (OP) ticket or doctor's note. It may be printed or handwritten.
@@ -30,7 +41,10 @@ Return one JSON object with these keys. Use null for anything that is not writte
 - complaint: the complaints or symptoms (often after "c/o" or "C/O")
 - diagnosis: the diagnosis if written
 - advice: the advice or medicines (often after "Adv", "Rx" or "Rx.")
-- feeRupees: the fee paid as a number, if written`;
+- feeRupees: the fee paid as a number, if written
+- medicines: a list with one object per medicine written (after "Rx", "Adv" or a "T." / "Tab." / "Cap." / "Syp." mark), each with
+  name (brand as written, without the Tab/Cap word), strength (e.g. "500 mg", or null), frequency (as written, e.g. "1-1-1", "BD", "SOS"),
+  days (number of days, or null) and instructions (e.g. "after food", or null). Use [] if none are written.`;
 
 const clean = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
@@ -68,6 +82,34 @@ export function parseAiTicket(raw: string): { fields: ExtractedFields; transcrip
   if (advice) fields.notes = advice.slice(0, 500);
   const fee = typeof json.feeRupees === 'number' ? Math.round(json.feeRupees * 100) : 0;
   if (fee > 0 && fee <= 10_000_000) fields.feePaise = fee;
+  const meds = (Array.isArray(json.medicines) ? json.medicines : [])
+    .map((m) => {
+      const name = clean(m?.name);
+      if (!name) return null;
+      const freq = clean(m?.frequency);
+      const instructions = clean(m?.instructions);
+      const days =
+        typeof m?.days === 'number' && m.days > 0
+          ? Math.round(m.days)
+          : parseDuration(`${freq ?? ''} ${instructions ?? ''}`);
+      return draftFromPrescription({
+        name,
+        strength: clean(m?.strength) ?? null,
+        form: null,
+        dose_amount: null,
+        frequency_pattern: freq ?? null,
+        slots: [],
+        food_timing: null,
+        duration_days: days,
+        is_sos: false,
+        instructions: instructions ?? null,
+        // Handwriting: always flagged "please check".
+        confidence: 0.5,
+      });
+    })
+    .filter((m): m is NonNullable<typeof m> => m !== null)
+    .slice(0, 12);
+  if (meds.length > 0) fields.medicines = meds;
   return { fields, transcript: clean(json.transcript) ? String(json.transcript) : '' };
 }
 

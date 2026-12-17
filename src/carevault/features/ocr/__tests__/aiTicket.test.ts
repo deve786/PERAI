@@ -36,6 +36,23 @@ describe('parseAiTicket', () => {
     expect(transcript).toContain('line two');
   });
 
+  it('turns the medicines it read into drafts to check', () => {
+    const { fields } = parseAiTicket(
+      JSON.stringify({
+        medicines: [
+          { name: 'Pan 40', strength: null, frequency: '1-1-1', days: 3, instructions: null },
+          { name: '', frequency: 'BD' },
+        ],
+      }),
+    );
+    expect(fields.medicines).toHaveLength(1);
+    expect(fields.medicines?.[0]).toMatchObject({
+      name: 'Pan 40',
+      durationDays: 3,
+      slots: ['morning', 'afternoon', 'night'],
+    });
+  });
+
   it('tolerates fences, nulls and bad dates', () => {
     const { fields } = parseAiTicket(
       '```json\n{"opNumber":null,"date":"17/12/26","doctor":"Dr. X"}\n```',

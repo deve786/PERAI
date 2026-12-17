@@ -1,5 +1,8 @@
 import { parseRupeesToPaise } from '@cv/lib/money';
 
+import { findMedicinesInText } from '../medicines/fromText';
+import type { MedicineDraft } from '../medicines/model';
+
 export interface KnownHospital {
   id: string;
   name: string;
@@ -31,6 +34,8 @@ export interface ExtractedFields {
   notes?: string;
   /** Fee / amount in paise. */
   feePaise?: number;
+  /** Medicines written on the paper, one per line (Tab/Cap/Syp… or a 1-0-1 dose). */
+  medicines?: MedicineDraft[];
 }
 
 // ---------------------------------------------------------------- OP number
@@ -498,5 +503,7 @@ export function extractOpTicketFields(
   Object.assign(out, findClinical(lines));
   const fee = findFee(cleaned);
   if (fee) out.feePaise = fee;
+  const medicines = findMedicinesInText(cleaned);
+  if (medicines.length > 0) out.medicines = medicines;
   return out;
 }

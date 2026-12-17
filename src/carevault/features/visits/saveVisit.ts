@@ -6,6 +6,8 @@ import { newId, nowIso } from '@cv/lib/ids';
 
 import { storeDocument, removeStoredFiles, uriFor, type StoredFile } from '../documents/storage';
 import { syncVisitReminders } from '../reminders/sync';
+import { rescheduleDoseNotifications } from '../medicines/doseNotifications';
+import { insertMedicineDrafts } from '../medicines/queries';
 import { reindexVisit, removeFromIndex } from '../search/indexer';
 import type { DocDraft, VisitFormValues } from './schema';
 
@@ -63,6 +65,15 @@ export async function saveVisit(
       await writeDocuments(tx, visitId, values, stored, now);
       await writeExpenses(tx, visitId, values, now);
       await writeTags(tx, visitId, values.tags, now);
+      // Medicines read from the paper (or added by hand); ones already saved are managed on the visit.
+      const newMedicines = values.medicines.filter((m) => !m.id);
+      if (newMedicines.length > 0) {
+        await insertMedicineDrafts(tx, newMedicines, {
+          profileId: values.profileId,
+          visitId,
+          documentId: null,
+        });
+      }
       await reindexVisit(tx, visitId);
     });
   } catch (e) {
@@ -71,6 +82,7 @@ export async function saveVisit(
   }
 
   await syncVisitReminders(db, visitId);
+  if (values.medicines.some((m) => !m.id)) await rescheduleDoseNotifications(db);
   if (!existingId && values.parentVisitId) await syncVisitReminders(db, values.parentVisitId);
   return visitId;
 }
@@ -272,16 +284,19 @@ export async function getVisitFormValues(db: Db, visitId: string): Promise<Visit
     diagnosis: v.diagnosis ?? '',
     notes: v.notes ?? '',
     followUpDate: v.followUpDate,
-    docs: docs.map((d): DocDraft => ({
-      key: d.id,
-      existingId: d.id,
-      uri: uriFor(d.thumbnailPath ?? d.filePath),
-      mimeType: d.mimeType,
-      type: d.type,
-      ocrText: d.ocrText,
-    })),
+    docs: docs.map(
+      (d): DocDraft => ({
+        key: d.id,
+        existingId: d.id,
+        uri: uriFor(d.thumbnailPath ?? d.filePath),
+        mimeType: d.mimeType,
+        type: d.type,
+        ocrText: d.ocrText,
+      }),
+    ),
     expenses: exps.map((e) => ({ key: e.id, category: e.category, amount: e.amount })),
     tags: tagRows.map((t) => t.name),
+    medicines: [],
     parentVisitId: v.parentVisitId,
   };
 }

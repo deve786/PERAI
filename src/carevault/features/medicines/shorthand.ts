@@ -96,8 +96,8 @@ export function parseDuration(text: string): number | null {
   if (m) return Number(m[1]) * 30;
   m = /(?<![\d/])(\d{1,2})\s*\/\s*7\b/.exec(t);
   if (m) return Number(m[1]);
-  m = /(?:x|×|for|\bfor)\s*(\d+)\s*(d(?:ays?)?|w(?:eeks?|ks?)?|m(?:onths?|os?)?)\b/.exec(t);
-  if (!m) m = /\b(\d+)\s*(days?|weeks?|wks?|months?|mos?)\b/.exec(t);
+  m = /(?:x|×|for|\bfor)\s*(\d+)\s*(d(?:ays?|ys?)?|w(?:eeks?|ks?)?|m(?:onths?|os?)?)\b/.exec(t);
+  if (!m) m = /\b(\d+)\s*(days?|dys?|weeks?|wks?|months?|mos?)\b/.exec(t);
   if (!m) m = /(?:^|\s)x\s*(\d+)\s*(d|w|m)?(?=\s|$|,)/.exec(t);
   if (m) {
     const n = Number(m[1]);

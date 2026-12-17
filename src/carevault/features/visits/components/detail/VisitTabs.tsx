@@ -41,6 +41,7 @@ import { toast } from '@cv/store/toast';
 import type { VisitListItem } from '../../types';
 import type { VisitDetail } from '../../detailQueries';
 import { VisitRow } from '../VisitRow';
+import { FetchMedicines } from './FetchMedicines';
 import { VisitAiStatus } from '../VisitSmartSections';
 
 const Title = ({ children }: { children: string }) => (
@@ -401,13 +402,30 @@ function MedicineCard({ m, onChanged }: { m: Medicine; onChanged: () => void }) 
   );
 }
 
-export function MedicinesTab({ visitId }: { visitId: string }) {
+export function MedicinesTab({
+  visitId,
+  profileId,
+  onChanged,
+}: {
+  visitId: string;
+  profileId: string;
+  onChanged?: () => void;
+}) {
   const router = useRouter();
   const meds = useDbQuery((d) => listMedicinesForVisit(d, visitId), [visitId]);
   const list = meds.data ?? [];
   const add = () => router.push({ pathname: '/carevault/medicine/new', params: { visitId } });
   return (
     <View className="gap-3">
+      <FetchMedicines
+        visitId={visitId}
+        profileId={profileId}
+        existing={list.map((m) => m.name)}
+        onSaved={() => {
+          meds.refresh();
+          onChanged?.();
+        }}
+      />
       {list.length === 0 ? (
         <Empty
           icon={Pill}
