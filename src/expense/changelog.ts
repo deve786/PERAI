@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.60.5',
+    build: 226,
+    type: 'ota',
+    date: '2026-12-17',
+    time: '12:48 PM',
+    highlights: [
+      'Health visits: handwritten OP tickets can be read with AI (optional, one photo, only when you tap), and Add photo now opens the crop screen reliably',
+    ],
+  },
+  {
     version: '1.60.4',
     build: 225,
     type: 'ota',
