@@ -36,6 +36,8 @@ export interface MedicineDraft {
   confidence: number | null;
   /** A short note shown on the card, e.g. what the medicine is usually for. Not saved. */
   hint?: string | null;
+  /** True when it came from a suggestion rather than from the paper. */
+  suggested?: boolean;
 }
 
 export function emptyDraft(): MedicineDraft {

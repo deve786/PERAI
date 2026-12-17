@@ -11,7 +11,7 @@ export interface CatalogMedicine {
 
 /**
  * Common Indian brand → generic names, used ONLY for autocomplete and spelling hints.
- * It never suggests a dose. Format per line: brand|generic|strength|form
+ * Also gives the usual strength for a suggested medicine (to be checked); it never gives a dose schedule. Format per line: brand|generic|strength|form
  * (form codes: t tablet, c capsule, s syrup, i injection, d drops, o ointment, h inhaler, x sachet, z other)
  */
 const RAW = `

@@ -41,7 +41,11 @@ export function MedicineRows({ value, onChange, suggestions = [] }: Props) {
           onRemove={() => onChange(value.filter((_, j) => j !== i))}
         />
       ))}
-      <SuggestedMedicines suggestions={open} onAdd={(d) => onChange([...value, d])} />
+      <SuggestedMedicines
+        suggestions={open}
+        current={value}
+        onAdd={(d) => onChange([...value, d])}
+      />
       <Button
         title="Add medicine"
         icon={Plus}
