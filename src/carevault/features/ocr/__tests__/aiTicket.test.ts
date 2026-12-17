@@ -65,6 +65,25 @@ describe('parseAiTicket', () => {
   });
 });
 
+describe('parseAiTicket: form and suggestions', () => {
+  it('sets Tablet from the form the AI read, and keeps suggestions apart from the paper', () => {
+    const { fields, suggestions } = parseAiTicket(
+      JSON.stringify({
+        medicines: [
+          { name: 'pan', frequency: '1-1-1', days: 3, form: 'tablet', usualUse: 'acidity' },
+        ],
+        suggestions: [
+          { name: 'paracetamol', why: 'fever and headache' },
+          { name: 'Pan', why: 'duplicate of the written one' },
+        ],
+      }),
+    );
+    expect(fields.medicines?.[0]).toMatchObject({ name: 'Pan', form: 'tablet' });
+    expect(fields.medicines?.[0].hint).toContain('acidity');
+    expect(suggestions).toEqual([{ name: 'paracetamol', why: 'fever and headache' }]);
+  });
+});
+
 describe('promptWithReason', () => {
   it('adds the reason as context only for unclear words', () => {
     const p = promptWithReason('Fever , Headache');

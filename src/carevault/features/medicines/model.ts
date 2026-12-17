@@ -34,6 +34,8 @@ export interface MedicineDraft {
   remindersEnabled: boolean;
   /** 0–1 from the AI; null for manual entries. */
   confidence: number | null;
+  /** A short note shown on the card, e.g. what the medicine is usually for. Not saved. */
+  hint?: string | null;
 }
 
 export function emptyDraft(): MedicineDraft {

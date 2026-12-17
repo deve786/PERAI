@@ -2,7 +2,7 @@ import type { Db } from '@cv/db/client';
 import { getVisitFormValues } from '../visits/saveVisit';
 import { listVisitDocuments, saveDocumentOcr } from '../documents/queries';
 import { uriFor } from '../documents/storage';
-import { aiTicketAvailable, readTicketWithAi } from '../ocr/aiTicket';
+import { aiTicketAvailable, readTicketWithAi, type Suggestion } from '../ocr/aiTicket';
 import { recognizeText } from '../ocr/recognize';
 import { findMedicinesInText } from './fromText';
 import type { MedicineDraft } from './model';
@@ -51,7 +51,7 @@ export async function fetchMedicinesWithAi(
   db: Db,
   visitId: string,
   alreadyHave: string[],
-): Promise<MedicineDraft[]> {
+): Promise<{ drafts: MedicineDraft[]; suggestions: Suggestion[] }> {
   const docs = (await listVisitDocuments(db, visitId)).filter(
     (d) => d.mimeType !== 'application/pdf',
   );
@@ -59,8 +59,8 @@ export async function fetchMedicinesWithAi(
     docs.find((d) => d.type === 'op_ticket') ??
     docs.find((d) => d.type === 'prescription') ??
     docs[0];
-  if (!pick) return [];
+  if (!pick) return { drafts: [], suggestions: [] };
   const values = await getVisitFormValues(db, visitId);
-  const { fields } = await readTicketWithAi(uriFor(pick.filePath), values?.reason);
-  return unique(fields.medicines ?? [], alreadyHave);
+  const { fields, suggestions } = await readTicketWithAi(uriFor(pick.filePath), values?.reason);
+  return { drafts: unique(fields.medicines ?? [], alreadyHave), suggestions };
 }

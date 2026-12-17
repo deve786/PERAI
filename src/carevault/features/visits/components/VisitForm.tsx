@@ -60,6 +60,7 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
     doctorSuggestion,
     dismissDoctorSuggestion,
     aiOffer,
+    aiSuggestions,
   } = useScanIntake(form);
   const navigation = useNavigation();
   const {
@@ -455,7 +456,9 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
       <Controller
         control={control}
         name="medicines"
-        render={({ field }) => <MedicineRows value={field.value} onChange={field.onChange} />}
+        render={({ field }) => (
+          <MedicineRows value={field.value} onChange={field.onChange} suggestions={aiSuggestions} />
+        )}
       />
 
       <SectionTitle>Expenses</SectionTitle>

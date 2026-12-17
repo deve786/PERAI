@@ -6,14 +6,21 @@ import { Button } from '@cv/components/ui';
 
 import { MedicineEditor } from '../../medicines/components/MedicineEditor';
 import { emptyDraft, type MedicineDraft } from '../../medicines/model';
+import type { Suggestion } from '../../ocr/aiTicket';
+import { SuggestedMedicines } from './SuggestedMedicines';
 
 interface Props {
   value: MedicineDraft[];
   onChange: (next: MedicineDraft[]) => void;
+  /** Ideas for the complaint that are not on the paper (shown only after an AI read). */
+  suggestions?: Suggestion[];
 }
 
 /** Medicines for this visit: read from the paper or added by hand, saved with the visit. */
-export function MedicineRows({ value, onChange }: Props) {
+export function MedicineRows({ value, onChange, suggestions = [] }: Props) {
+  const open = suggestions.filter(
+    (s) => !value.some((d) => d.name.trim().toLowerCase() === s.name.toLowerCase()),
+  );
   return (
     <View className="gap-3">
       {value.length === 0 ? (
@@ -34,6 +41,7 @@ export function MedicineRows({ value, onChange }: Props) {
           onRemove={() => onChange(value.filter((_, j) => j !== i))}
         />
       ))}
+      <SuggestedMedicines suggestions={open} onAdd={(d) => onChange([...value, d])} />
       <Button
         title="Add medicine"
         icon={Plus}

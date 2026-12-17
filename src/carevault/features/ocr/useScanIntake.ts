@@ -11,7 +11,7 @@ import { listDoctors } from '../doctors/queries';
 import { listHospitals } from '../hospitals/queries';
 import { defaultDocType, type VisitFormValues } from '../visits/schema';
 import type { DetectedFields } from '../visits/types';
-import { aiTicketAvailable, readTicketWithAi } from './aiTicket';
+import { aiTicketAvailable, readTicketWithAi, type Suggestion } from './aiTicket';
 import { extractOpTicketFields, type ExtractedFields } from './extractOpTicketFields';
 import { recognizeText } from './recognize';
 
@@ -25,6 +25,8 @@ export interface ScanIntake {
   dismissDoctorSuggestion: () => void;
   /** Set when the on-device read found little (handwriting): offers the optional AI read. */
   aiOffer: { busy: boolean; run: () => void; dismiss: () => void } | null;
+  /** Ideas for the complaint that were not on the paper (after an AI read). */
+  aiSuggestions: Suggestion[];
 }
 
 /**
@@ -49,6 +51,7 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
   /** Returns how many form fields were filled in. */
   const [aiDoc, setAiDoc] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<Suggestion[]>([]);
 
   const applyExtraction = (text: string): number =>
     applyFound(extractOpTicketFields(text, hospitalsRef.current, doctorsRef.current));
@@ -186,8 +189,9 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
     const doc = form.getValues('docs').find((x) => x.key === aiDoc);
     if (!doc || aiBusy) return;
     setAiBusy(true);
-    readTicketWithAi(doc.uri)
-      .then(({ fields, transcript }) => {
+    readTicketWithAi(doc.uri, form.getValues('reason') || undefined)
+      .then(({ fields, transcript, suggestions }) => {
+        setAiSuggestions(suggestions);
         // Match the names it read against the saved hospitals and doctors first.
         const lines = [fields.hospitalName, fields.doctorName, transcript].filter(Boolean);
         const matched = extractOpTicketFields(
@@ -216,6 +220,7 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
   };
 
   return {
+    aiSuggestions,
     aiOffer: aiDoc ? { busy: aiBusy, run: runAi, dismiss: () => setAiDoc(null) } : null,
     detected,
     hospitalSuggestion: suggestion,

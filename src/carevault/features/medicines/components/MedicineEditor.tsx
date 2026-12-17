@@ -109,7 +109,11 @@ export function MedicineEditor({
                 set({
                   name: s.brand,
                   genericName: s.generic,
-                  strength: d.strength || s.strength,
+                  // A bare number from handwriting (e.g. "520") is replaced by the real strength.
+                  strength:
+                    !d.strength || /^\d+(?:\.\d+)?$/.test(d.strength.trim())
+                      ? s.strength
+                      : d.strength,
                   form: s.form,
                 })
               }
@@ -117,6 +121,7 @@ export function MedicineEditor({
           ))}
         </ScrollView>
       ) : null}
+      {d.hint ? <Text className="text-sm text-amber-600 dark:text-amber-400">{d.hint}</Text> : null}
       {explainable && d.name.trim() ? (
         <ExplainButton
           term={d.genericName || d.name}
