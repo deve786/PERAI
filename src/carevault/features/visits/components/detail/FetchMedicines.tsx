@@ -34,19 +34,33 @@ export function FetchMedicines({ visitId, profileId, existing, onSaved }: Props)
   const [busy, setBusy] = useState(false);
   const [drafts, setDrafts] = useState<MedicineDraft[] | null>(null);
 
-  const run = async () => {
+  const run = async (mode: 'phone' | 'ai') => {
     if (busy) return;
     setBusy(true);
     try {
-      let found = await fetchMedicinesOnDevice(db, visitId, existing);
-      if (found.length === 0 && canReadWithAi()) {
-        const ok = await confirmAsync(
-          'No medicines found on the phone',
-          'Handwriting is hard for the on-phone reader. Read the paper with AI? This sends one photo of it to Google Gemini.',
-          'Read with AI',
-        );
-        if (ok) found = await fetchMedicinesWithAi(db, visitId, existing);
-        else return;
+      let found: MedicineDraft[] = [];
+      if (mode === 'phone') {
+        found = await fetchMedicinesOnDevice(db, visitId, existing);
+        if (found.length === 0 && canReadWithAi()) {
+          const ok = await confirmAsync(
+            'No medicines found on the phone',
+            'Handwriting is hard for the on-phone reader. Read the paper with AI? This sends one photo of it to Google Gemini.',
+            'Read with AI',
+          );
+          if (!ok) return;
+          mode = 'ai';
+        }
+      }
+      if (mode === 'ai') {
+        if (found.length === 0) {
+          const ok = await confirmAsync(
+            'Read the paper with AI?',
+            'This sends one photo of the prescription to Google Gemini. It reads what is written; please check every medicine against the paper.',
+            'Read with AI',
+          );
+          if (!ok) return;
+          found = await fetchMedicinesWithAi(db, visitId, existing);
+        }
       }
       if (found.length === 0) {
         toast.info('No medicines found on this visit’s papers. You can add them by hand.');
@@ -104,13 +118,25 @@ export function FetchMedicines({ visitId, profileId, existing, onSaved }: Props)
   }
 
   return (
-    <Button
-      title="Fetch medicines from the papers"
-      icon={canReadWithAi() ? Sparkles : FileSearch}
-      variant="secondary"
-      fullWidth
-      loading={busy}
-      onPress={() => void run()}
-    />
+    <View className="gap-2">
+      <Button
+        title="Fetch medicines from the papers"
+        icon={FileSearch}
+        variant="secondary"
+        fullWidth
+        loading={busy}
+        onPress={() => void run('phone')}
+      />
+      {canReadWithAi() ? (
+        <Button
+          title="Check the prescription with AI"
+          icon={Sparkles}
+          variant="secondary"
+          fullWidth
+          disabled={busy}
+          onPress={() => void run('ai')}
+        />
+      ) : null}
+    </View>
   );
 }

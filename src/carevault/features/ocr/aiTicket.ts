@@ -113,6 +113,15 @@ export function parseAiTicket(raw: string): { fields: ExtractedFields; transcrip
   return { fields, transcript: clean(json.transcript) ? String(json.transcript) : '' };
 }
 
+/** Pure: the reason is context for blurry words only, never a source of medicines. */
+export function promptWithReason(reason?: string): string {
+  const r = reason?.replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!r) return PROMPT;
+  return `${PROMPT}
+
+Context: the visit was for "${r}". Use this ONLY to choose between possible readings of an unclear handwritten word. Never add a medicine that is not written on the paper, and never change a name that is clearly legible. If a medicine name or strength is unclear, give your best reading of what is written.`;
+}
+
 export const aiTicketAvailable = (): boolean => hasApiKey();
 
 /**
@@ -121,6 +130,8 @@ export const aiTicketAvailable = (): boolean => hasApiKey();
  */
 export async function readTicketWithAi(
   imageUri: string,
+  /** What the visit was for (e.g. the reason typed in). Only used to settle unclear handwriting. */
+  visitReason?: string,
 ): Promise<{ fields: ExtractedFields; transcript: string }> {
   // A smaller copy is enough to read and uploads much faster.
   const ref = await ImageManipulator.manipulate(imageUri).resize({ width: 1600 }).renderAsync();
@@ -128,7 +139,10 @@ export async function readTicketWithAi(
   const base64 = await new File(small.uri).base64();
   const response = await getClient().models.generateContent({
     model: EXTRACT_MODEL,
-    contents: [{ text: PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: base64 } }],
+    contents: [
+      { text: promptWithReason(visitReason) },
+      { inlineData: { mimeType: 'image/jpeg', data: base64 } },
+    ],
     config: { responseMimeType: 'application/json' },
   });
   return parseAiTicket(response.text ?? '');

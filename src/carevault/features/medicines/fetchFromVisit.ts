@@ -60,6 +60,7 @@ export async function fetchMedicinesWithAi(
     docs.find((d) => d.type === 'prescription') ??
     docs[0];
   if (!pick) return [];
-  const { fields } = await readTicketWithAi(uriFor(pick.filePath));
+  const values = await getVisitFormValues(db, visitId);
+  const { fields } = await readTicketWithAi(uriFor(pick.filePath), values?.reason);
   return unique(fields.medicines ?? [], alreadyHave);
 }

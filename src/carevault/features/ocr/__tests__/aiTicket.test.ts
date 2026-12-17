@@ -6,7 +6,7 @@ jest.mock('@/ai/client', () => ({
   hasApiKey: () => true,
 }));
 
-import { parseAiTicket } from '../aiTicket';
+import { parseAiTicket, promptWithReason } from '../aiTicket';
 
 describe('parseAiTicket', () => {
   it('maps a full answer to form fields', () => {
@@ -62,5 +62,16 @@ describe('parseAiTicket', () => {
 
   it('returns nothing for text that is not JSON', () => {
     expect(parseAiTicket('sorry').fields).toEqual({});
+  });
+});
+
+describe('promptWithReason', () => {
+  it('adds the reason as context only for unclear words', () => {
+    const p = promptWithReason('Fever , Headache');
+    expect(p).toContain('"Fever , Headache"');
+    expect(p).toContain('Never add a medicine that is not written');
+  });
+  it('is unchanged without a reason', () => {
+    expect(promptWithReason('  ')).not.toContain('Context:');
   });
 });
