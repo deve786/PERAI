@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.60.8',
+    build: 229,
+    type: 'ota',
+    date: '2026-12-17',
+    time: '01:20 PM',
+    highlights: [
+      'Health visits: medicine form set to Tablet from T., a note on what each written medicine is usually for, and optional suggestions for the complaint',
+    ],
+  },
+  {
     version: '1.60.7',
     build: 228,
     type: 'ota',
