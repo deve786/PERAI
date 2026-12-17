@@ -38,11 +38,13 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
   const hospitalsRef = useRef(hospitals.data ?? []);
   const doctorsRef = useRef(doctors.data ?? []);
   const attempted = useRef(new Set<string>());
+  const extracted = useRef(new Set<string>());
   const [detected, setDetected] = useState<DetectedFields>({});
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [doctorSuggestion, setDoctorSuggestion] = useState<string | null>(null);
 
-  const applyExtraction = (text: string) => {
+  /** Returns how many form fields were filled in. */
+  const applyExtraction = (text: string): number => {
     const found = extractOpTicketFields(text, hospitalsRef.current, doctorsRef.current);
     const values = form.getValues();
     const flags: DetectedFields = {};
@@ -96,6 +98,9 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
       toast.info('Detected a fee and added it as an expense — please check.');
     }
     if (Object.keys(flags).length > 0) setDetected((d) => ({ ...d, ...flags }));
+    const filled =
+      Object.keys(flags).length + (found.feePaise && values.expenses.length === 0 ? 1 : 0);
+    return filled;
   };
 
   useEffect(() => {
@@ -121,7 +126,7 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
     form.setValue('docs', next, { shouldDirty: true });
   }, [scanned, form]);
 
-  // 2 + 3. OCR each new image draft once, then extract fields from OP tickets.
+  // 2. OCR each new image draft once and keep the text on the draft.
   useEffect(() => {
     for (const d of docs) {
       if (d.existingId || d.ocrText !== null || d.mimeType === 'application/pdf') continue;
@@ -137,8 +142,26 @@ export function useScanIntake(form: UseFormReturn<VisitFormValues>): ScanIntake 
           current.map((x) => (x.key === d.key ? { ...x, ocrText: text } : x)),
           { shouldDirty: true },
         );
-        if (doc.type === 'op_ticket' && text.trim()) applyExtraction(text);
+        if (!text.trim() && doc.type === 'op_ticket') {
+          toast.info(
+            'Could not read any text on this photo. Try a clearer one, or type the details.',
+          );
+        }
       });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docs]);
+
+  // 3. Mine OP-ticket text for fields. Runs when the text arrives AND when a photo's type is
+  // changed to "OP ticket" afterwards (the first photo is not always the ticket).
+  useEffect(() => {
+    for (const d of docs) {
+      if (d.existingId || d.type !== 'op_ticket' || !d.ocrText?.trim()) continue;
+      if (extracted.current.has(d.key)) continue;
+      extracted.current.add(d.key);
+      const filled = applyExtraction(d.ocrText);
+      if (filled > 0) toast.success('Filled in details from the OP ticket. Please check them.');
+      else toast.info('Read the ticket but found no new details to fill in.');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docs]);

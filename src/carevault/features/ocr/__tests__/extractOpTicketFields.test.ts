@@ -28,6 +28,26 @@ Fee: Rs. 10`;
     });
   });
 
+  it('reads a ticket whose labels and values come out on separate lines', () => {
+    const text = `GOVERNMENT TALUK HOSPITAL
+OTTAPALAM
+OP TICKET
+OP No
+48213
+Date
+17/11/2026
+Department
+General Medicine
+Fee
+10`;
+    const got = extractOpTicketFields(text, known);
+    expect(got.opNumber).toBe('48213');
+    expect(got.date).toBe('2026-11-17');
+    expect(got.hospitalId).toBe('h1');
+    expect(got.department).toBe('General Medicine');
+    expect(got.feePaise).toBe(1000);
+  });
+
   it.each([
     ['OP NO. 55012', '55012'],
     ['O.P. No : 7781', '7781'],

@@ -135,6 +135,7 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
 
   return (
     <Screen
+      noTopInset
       footer={
         <Button
           title={submitLabel}
@@ -177,6 +178,7 @@ export function VisitForm({ form, onSubmit, submitLabel }: Props) {
             value={field.value}
             onChange={field.onChange}
             onScan={() => router.push('/carevault/scan')}
+            onPickPhoto={() => router.push('/carevault/scan?pick=gallery')}
           />
         )}
       />

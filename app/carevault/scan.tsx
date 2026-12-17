@@ -1,9 +1,9 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Images, X, Zap, ZapOff } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { Text } from '@cv/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ interface Captured {
 
 export default function ScanScreen() {
   const router = useRouter();
+  const { pick } = useLocalSearchParams<{ pick?: string }>();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
@@ -48,16 +49,42 @@ export default function ScanScreen() {
     }
   };
 
-  const fromGallery = async () => {
+  /** Returns false when nothing was chosen. */
+  const fromGallery = async (): Promise<boolean> => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-    if (res.canceled || res.assets.length === 0) return;
+    if (res.canceled || res.assets.length === 0) return false;
     setBusy(true);
     try {
       setCaptured(await normalize(res.assets[0].uri));
+      return true;
+    } catch {
+      toast.error('Could not open that photo. Please try another.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  // "Add photo" opens the gallery straight away, then the same crop screen as a camera photo.
+  const galleryFirst = pick === 'gallery';
+  const autoPicked = useRef(false);
+  useEffect(() => {
+    if (!galleryFirst || autoPicked.current) return;
+    autoPicked.current = true;
+    void fromGallery().then((ok) => {
+      if (!ok) router.back();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [galleryFirst]);
+
+  if (galleryFirst && !captured) {
+    return (
+      <View className="flex-1 items-center justify-center bg-black">
+        <Stack.Screen options={{ headerShown: false }} />
+        <ActivityIndicator color="#FFFFFF" size="large" />
+      </View>
+    );
+  }
 
   if (!permission) return <View className="flex-1 bg-black" />;
 
@@ -83,7 +110,10 @@ export default function ScanScreen() {
           uri={captured.uri}
           width={captured.width}
           height={captured.height}
-          onRetake={() => setCaptured(null)}
+          onRetake={() => {
+            setCaptured(null);
+            if (galleryFirst) router.back();
+          }}
           onDone={({ uri }) => {
             useScanStore.getState().push({ uri, mimeType: 'image/jpeg' });
             router.back();

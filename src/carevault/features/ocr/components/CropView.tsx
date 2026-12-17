@@ -24,6 +24,8 @@ interface Rect {
   b: number;
 }
 
+type Handle = 'tl' | 'tr' | 'bl' | 'br' | 't' | 'b' | 'l' | 'r';
+
 const MIN = 80;
 const HANDLE = 44;
 
@@ -64,21 +66,23 @@ export function CropView({ uri, width, height, onDone, onRetake }: Props) {
     start.current = live.current ? { ...live.current } : null;
   };
 
-  const drag = (corner: 'tl' | 'tr' | 'bl' | 'br', dx: number, dy: number) => {
+  const drag = (corner: Handle, dx: number, dy: number) => {
     const f = fitRef.current;
     const s0 = start.current;
     if (!f || !s0) return;
     const next = { ...s0 };
-    if (corner === 'tl' || corner === 'bl') next.l = Math.min(Math.max(s0.l + dx, f.x), s0.r - MIN);
-    if (corner === 'tr' || corner === 'br')
+    if (corner === 'tl' || corner === 'bl' || corner === 'l')
+      next.l = Math.min(Math.max(s0.l + dx, f.x), s0.r - MIN);
+    if (corner === 'tr' || corner === 'br' || corner === 'r')
       next.r = Math.max(Math.min(s0.r + dx, f.x + f.w), s0.l + MIN);
-    if (corner === 'tl' || corner === 'tr') next.t = Math.min(Math.max(s0.t + dy, f.y), s0.b - MIN);
-    if (corner === 'bl' || corner === 'br')
+    if (corner === 'tl' || corner === 'tr' || corner === 't')
+      next.t = Math.min(Math.max(s0.t + dy, f.y), s0.b - MIN);
+    if (corner === 'bl' || corner === 'br' || corner === 'b')
       next.b = Math.max(Math.min(s0.b + dy, f.y + f.h), s0.t + MIN);
     setRect(next);
   };
 
-  const gestureFor = (corner: 'tl' | 'tr' | 'bl' | 'br') =>
+  const gestureFor = (corner: Handle) =>
     Gesture.Pan()
       .onBegin(() => {
         scheduleOnRN(beginDrag);
@@ -124,15 +128,27 @@ export function CropView({ uri, width, height, onDone, onRetake }: Props) {
     tr: gestureFor('tr'),
     bl: gestureFor('bl'),
     br: gestureFor('br'),
+    t: gestureFor('t'),
+    b: gestureFor('b'),
+    l: gestureFor('l'),
+    r: gestureFor('r'),
   };
   /* eslint-enable react-hooks/refs */
 
-  const corners: { key: 'tl' | 'tr' | 'bl' | 'br'; x: number; y: number }[] = current
+  const midX = current ? (current.l + current.r) / 2 : 0;
+  const midY = current ? (current.t + current.b) / 2 : 0;
+  // Corners resize two sides at once; the side handles move one edge, so the
+  // crop can be any shape, not only a fixed ratio.
+  const corners: { key: Handle; x: number; y: number; edge?: boolean }[] = current
     ? [
         { key: 'tl', x: current.l, y: current.t },
         { key: 'tr', x: current.r, y: current.t },
         { key: 'bl', x: current.l, y: current.b },
         { key: 'br', x: current.r, y: current.b },
+        { key: 't', x: midX, y: current.t, edge: true },
+        { key: 'b', x: midX, y: current.b, edge: true },
+        { key: 'l', x: current.l, y: midY, edge: true },
+        { key: 'r', x: current.r, y: midY, edge: true },
       ]
     : [];
 
@@ -168,7 +184,15 @@ export function CropView({ uri, width, height, onDone, onRetake }: Props) {
                     height: HANDLE,
                   }}
                 >
-                  <View className="h-6 w-6 rounded-full border-2 border-white bg-accent" />
+                  <View
+                    className={
+                      c.edge
+                        ? c.key === 't' || c.key === 'b'
+                          ? 'h-2 w-8 rounded-full border border-white bg-accent'
+                          : 'h-8 w-2 rounded-full border border-white bg-accent'
+                        : 'h-6 w-6 rounded-full border-2 border-white bg-accent'
+                    }
+                  />
                 </View>
               </GestureDetector>
             ))}
@@ -193,7 +217,9 @@ export function CropView({ uri, width, height, onDone, onRetake }: Props) {
         </Pressable>
         <Button title="Use photo" onPress={() => void confirm()} />
       </View>
-      <Text className="pb-3 text-center text-xs text-neutral-400">Drag the corners to crop</Text>
+      <Text className="pb-3 text-center text-xs text-neutral-400">
+        Drag the corners or edges to crop
+      </Text>
     </View>
   );
 }

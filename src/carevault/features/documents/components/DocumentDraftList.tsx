@@ -18,9 +18,11 @@ interface Props {
   onChange: (docs: DocDraft[]) => void;
   /** Optional hook for the primary "Scan" button (opens the in-app scanner when available). */
   onScan?: () => void;
+  /** Optional hook for "Add photo": opens the gallery and the crop screen. */
+  onPickPhoto?: () => void;
 }
 
-export function DocumentDraftList({ value, onChange, onScan }: Props) {
+export function DocumentDraftList({ value, onChange, onScan, onPickPhoto }: Props) {
   const colors = useThemeColors();
   const [typeIndex, setTypeIndex] = useState<number | null>(null);
 
@@ -65,7 +67,10 @@ export function DocumentDraftList({ value, onChange, onScan }: Props) {
             icon={ImagePlus}
             variant="secondary"
             fullWidth
-            onPress={async () => addPicked(await pickPhotos())}
+            onPress={async () => {
+              if (onPickPhoto) return onPickPhoto();
+              addPicked(await pickPhotos());
+            }}
           />
         </View>
         <View className="flex-1">
