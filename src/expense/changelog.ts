@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 /** Newest first. Add a new entry here with every release that changes user-visible behaviour. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.61.1',
+    build: 232,
+    type: 'ota',
+    date: '2026-12-18',
+    time: '11:40 AM',
+    highlights: [
+      'Ticket requests: choose the ship from a list, and save when booking opens (date and time)',
+    ],
+  },
+  {
     version: '1.61.0',
     build: 231,
     type: 'ota',
