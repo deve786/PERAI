@@ -9,6 +9,8 @@ import {
   isOverdue,
   matchesQuery,
   nextStatus,
+  releaseLabel,
+  releaseSoon,
   routeLabel,
   sortRequests,
   summaryText,
@@ -16,7 +18,7 @@ import {
   type RequestStatus,
   type TicketRequestData,
 } from '@/sources/ticketRequestLogic';
-import { prettyDate, todayStr } from '@/expense/dates';
+import { addDays, prettyDate, todayStr } from '@/expense/dates';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Button, Card, Chip, Empty, Row, Screen, T, TopBar } from '@/expense/ui';
 
@@ -37,6 +39,7 @@ export default function TicketRequestsScreen() {
   }, [load]));
 
   const t = todayStr();
+  const tomorrow = addDays(t, 1);
   const visible = useMemo(() => all.filter((r) => !hidden.has(r.id)), [all, hidden]);
   const open = visible.filter((r) => r.status === 'pending');
   const shown = useMemo(() => {
@@ -148,6 +151,11 @@ export default function TicketRequestsScreen() {
                           {r.travelDate ? `${prettyDate(r.travelDate)}${overdue ? ' · day has passed' : ''}` : 'Day not said yet'}
                           {r.ship ? ` · ${r.ship}` : ''}
                         </T>
+                        {r.releaseDate ? (
+                          <T size={13} weight="600" numberOfLines={1} style={{ color: releaseSoon(r, t, tomorrow) ? c.accent : c.sub }}>
+                            {releaseLabel(r, prettyDate)}
+                          </T>
+                        ) : null}
                         {r.note ? <T size={13} faint numberOfLines={2}>{r.note}</T> : null}
                       </View>
                       <Pressable onPress={() => remove(r)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Remove ${r.person}'s request`}>

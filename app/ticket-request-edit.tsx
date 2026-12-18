@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardLift } from '@/components/KeyboardLift';
+import { BottomSheet } from '@/components/BottomSheet';
 import { showSnackbar } from '@/snackbarStore';
-import { PORTS } from '@/sources/shipLogic';
+import { PORTS, shipKeyOf } from '@/sources/shipLogic';
+import { loadShipChoices, stripPrefix, type ShipChoice } from '@/sources/shipChoices';
 import { addTicketRequest, getTicketRequest, listTicketRequests, updateTicketRequest } from '@/sources/ticketRequests';
-import { cleanRequest, STATUS_LABEL, type RequestStatus, type TicketRequestData } from '@/sources/ticketRequestLogic';
+import { cleanRequest, clockLabel, STATUS_LABEL, type RequestStatus, type TicketRequestData } from '@/sources/ticketRequestLogic';
 import { fromStr, prettyDate, toStr, todayStr } from '@/expense/dates';
-import { radius, useTheme } from '@/expense/theme';
+import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Button, Chip, Field, Label, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
 
 const PLACES = Object.keys(PORTS);
@@ -31,12 +33,21 @@ export default function TicketRequestEdit() {
   const [to, setTo] = useState('');
   const [seats, setSeats] = useState(1);
   const [ship, setShip] = useState('');
+  const [ships, setShips] = useState<ShipChoice[]>([]);
+  const [pickingShip, setPickingShip] = useState(false);
+  const [shipQuery, setShipQuery] = useState('');
+  const [anyRelease, setAnyRelease] = useState(true);
+  const [releaseDay, setReleaseDay] = useState(todayStr());
+  const [releaseTime, setReleaseTime] = useState<string | null>(null);
+  const [pickingRelease, setPickingRelease] = useState(false);
+  const [pickingTime, setPickingTime] = useState(false);
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<RequestStatus>('pending');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     listTicketRequests().then(setPeople).catch(() => {});
+    loadShipChoices().then(setShips).catch(() => {});
     if (!id) return;
     getTicketRequest(id)
       .then((r) => {
@@ -49,6 +60,9 @@ export default function TicketRequestEdit() {
           setTo(r.to ?? '');
           setSeats(r.seats);
           setShip(r.ship ?? '');
+          setAnyRelease(!r.releaseDate);
+          if (r.releaseDate) setReleaseDay(r.releaseDate);
+          setReleaseTime(r.releaseTime);
           setNote(r.note ?? '');
           setStatus(r.status);
         }
@@ -85,7 +99,13 @@ export default function TicketRequestEdit() {
     }
     setSaving(true);
     try {
-      const input = { ...clean, travelDate: anyDay ? null : day, status };
+      const input = {
+        ...clean,
+        travelDate: anyDay ? null : day,
+        releaseDate: anyRelease ? null : releaseDay,
+        releaseTime: anyRelease ? null : releaseTime,
+        status,
+      };
       if (id) await updateTicketRequest(id, input);
       else await addTicketRequest(input);
       router.back();
@@ -181,7 +201,67 @@ export default function TicketRequestEdit() {
             </Row>
           </View>
 
-          <Field label="Ship (optional)" value={ship} onChangeText={setShip} placeholder="If they named one" autoCapitalize="words" />
+          <View style={{ marginBottom: 16 }}>
+            <Label>Ship (optional)</Label>
+            <Pressable onPress={() => setPickingShip(true)} accessibilityRole="button" accessibilityLabel="Choose a ship" style={[styles.field, { borderColor: c.border, backgroundColor: c.card }]}>
+              <Ionicons name="boat-outline" size={18} color={c.sub} />
+              <T size={15} style={{ flex: 1 }} faint={!ship}>{ship || 'Any ship / not said'}</T>
+              <Ionicons name="chevron-down" size={18} color={c.sub} />
+            </Pressable>
+          </View>
+
+          <View style={{ marginBottom: 16 }}>
+            <Label>Ticket release (when booking opens)</Label>
+            <Segmented
+              options={[{ key: 'any', label: 'Not known' }, { key: 'day', label: 'A day' }]}
+              value={anyRelease ? 'any' : 'day'}
+              onChange={(k) => setAnyRelease(k === 'any')}
+            />
+            {!anyRelease ? (
+              <View style={{ marginTop: 10 }}>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  <Chip label={prettyDate(releaseDay)} icon="calendar-outline" active={pickingRelease} onPress={() => { setPickingRelease(!pickingRelease); setPickingTime(false); }} />
+                  <Chip
+                    label={releaseTime ? clockLabel(releaseTime) : 'Add the time'}
+                    icon="time-outline"
+                    active={pickingTime}
+                    onPress={() => { setPickingTime(!pickingTime); setPickingRelease(false); }}
+                  />
+                  {releaseTime ? <Chip label="No time" icon="close" onPress={() => { setReleaseTime(null); setPickingTime(false); }} /> : null}
+                </Row>
+                {pickingRelease ? (
+                  <DateTimePicker
+                    value={fromStr(releaseDay)}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                    onChange={(event, d) => {
+                      if (Platform.OS !== 'ios') setPickingRelease(false);
+                      if (d && event.type !== 'dismissed') setReleaseDay(toStr(d));
+                    }}
+                  />
+                ) : null}
+                {pickingTime ? (
+                  <DateTimePicker
+                    value={(() => {
+                      const d = new Date();
+                      const [h, m] = (releaseTime ?? '10:00').split(':').map(Number);
+                      d.setHours(h, m, 0, 0);
+                      return d;
+                    })()}
+                    mode="time"
+                    is24Hour={false}
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    onChange={(event, d) => {
+                      if (Platform.OS !== 'ios') setPickingTime(false);
+                      if (d && event.type !== 'dismissed') {
+                        setReleaseTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+                      }
+                    }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </View>
           <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="Window seat, paid advance, ID details…" multiline />
 
           {id ? (
@@ -198,6 +278,41 @@ export default function TicketRequestEdit() {
           <Button title={id ? 'Save changes' : 'Save request'} onPress={save} disabled={saving} />
         </ScrollView>
       </KeyboardLift>
+
+      {/* Ship dropdown */}
+      <BottomSheet visible={pickingShip} onClose={() => { setPickingShip(false); setShipQuery(''); }} title="Choose a ship">
+        <View style={[styles.search, { backgroundColor: c.well }]}>
+          <Ionicons name="search" size={16} color={c.sub} />
+          <TextInput
+            value={shipQuery}
+            onChangeText={setShipQuery}
+            placeholder="Search, or type a name"
+            placeholderTextColor={c.faint}
+            style={[styles.searchInput, { color: c.text }]}
+            autoCorrect={false}
+          />
+        </View>
+        <Pressable onPress={() => { setShip(''); setPickingShip(false); setShipQuery(''); }} accessibilityRole="button" style={styles.option}>
+          <T size={15} weight="600">Any ship / not said</T>
+        </Pressable>
+        {shipQuery.trim() && !ships.some((x) => (x.name ?? '').toLowerCase() === shipQuery.trim().toLowerCase()) ? (
+          <Pressable onPress={() => { setShip(shipQuery.trim()); setPickingShip(false); setShipQuery(''); }} accessibilityRole="button" style={styles.option}>
+            <T size={15} weight="600" style={{ color: c.accent }}>Use “{shipQuery.trim()}”</T>
+          </Pressable>
+        ) : null}
+        {ships
+          .filter((x) => !shipQuery.trim() || (x.name ?? '').toLowerCase().includes(shipQuery.trim().toLowerCase()))
+          .map((x) => (
+            <Pressable
+              key={x.key ?? x.name}
+              onPress={() => { setShip(x.name ?? ''); setPickingShip(false); setShipQuery(''); }}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.option, pressed && { backgroundColor: c.well }]}
+            >
+              <T size={15}>{x.name}</T>
+            </Pressable>
+          ))}
+      </BottomSheet>
     </Screen>
   );
 }
@@ -205,5 +320,9 @@ export default function TicketRequestEdit() {
 const styles = StyleSheet.create({
   body: { padding: 16, paddingBottom: 48 },
   swap: { width: 40, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', marginTop: 34 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 1 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: radius.md, marginBottom: 8 },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, fontFamily: FONTS.sans },
+  option: { paddingVertical: 13, paddingHorizontal: 10, borderRadius: radius.md },
   step: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

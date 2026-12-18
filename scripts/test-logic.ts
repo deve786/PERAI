@@ -17,7 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
-import { cleanRequest, isOverdue, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
+import { cleanRequest, clockLabel, isOverdue, releaseLabel, releaseSoon, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
 import { changedPassages, datesIn, opensLabel, splitOpening, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
@@ -3252,7 +3252,7 @@ section('ticket reminders');
 
 // ------------------------------------------------------------------ Ticket requests
 {
-  const req = (o: Partial<TicketRequestData>): TicketRequestData => ({ id: 'x', person: 'A', phone: null, travelDate: null, from: null, to: null, seats: 1, ship: null, note: null, status: 'pending', createdAt: '2026-12-01T00:00:00Z', ...o });
+  const req = (o: Partial<TicketRequestData>): TicketRequestData => ({ id: 'x', person: 'A', phone: null, travelDate: null, from: null, to: null, seats: 1, ship: null, releaseDate: null, releaseTime: null, note: null, status: 'pending', createdAt: '2026-12-01T00:00:00Z', ...o });
   check('a route in words', routeLabel('Kochi', 'Agatti') === 'Kochi → Agatti' && routeLabel('Kochi', null) === 'From Kochi' && routeLabel(null, 'Agatti') === 'To Agatti' && routeLabel(' ', null) === '');
   const list = [
     req({ id: 'late', person: 'Late', travelDate: '2026-12-30' }),
@@ -3276,6 +3276,10 @@ section('ticket reminders');
   check('the list to read out groups day and route, and leaves booked ones', text === 'Tickets to book (4):\n20 Dec · Kochi → Agatti: Ali (2), Basheer\n22 Dec · Agatti → Kochi: Zainab');
   check('nothing to book gives no text', summaryText([req({ status: 'booked' })], pd) === '');
   const c = cleanRequest({ person: '  Ali   Khan ', phone: ' ', from: ' Kochi ', to: '', ship: '', note: ' window ', seats: 0 });
+  check('clock in 12 hours', clockLabel('16:15') === '4:15 pm' && clockLabel('00:05') === '12:05 am' && clockLabel('12:00') === '12:00 pm' && clockLabel('09:30') === '9:30 am');
+  check('release label', releaseLabel(req({ releaseDate: '2026-12-13', releaseTime: '16:15' }), pd) === 'Booking opens 13 Dec · 4:15 pm' && releaseLabel(req({ releaseDate: '2026-12-13' }), pd) === 'Booking opens 13 Dec' && releaseLabel(req({}), pd) === '');
+  check('release soon: today or tomorrow, still to book', releaseSoon(req({ releaseDate: '2026-12-18' }), '2026-12-18', '2026-12-19') && releaseSoon(req({ releaseDate: '2026-12-19' }), '2026-12-18', '2026-12-19') && !releaseSoon(req({ releaseDate: '2026-12-20' }), '2026-12-18', '2026-12-19') && !releaseSoon(req({ releaseDate: '2026-12-18', status: 'booked' }), '2026-12-18', '2026-12-19'));
+  check('the list to read out says when booking opens', summaryText([req({ person: 'Ali', travelDate: '2026-12-20', from: 'Kochi', to: 'Agatti', releaseDate: '2026-12-13', releaseTime: '10:00' })], pd) === 'Tickets to book (1):\n20 Dec · Kochi → Agatti (booking opens 13 Dec · 10:00 am): Ali');
   check('typed text is cleaned', c.person === 'Ali Khan' && c.phone === null && c.from === 'Kochi' && c.to === null && c.note === 'window' && c.seats === 1);
 }
 

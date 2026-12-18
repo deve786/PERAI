@@ -8,8 +8,8 @@ import { notificationsAllowed } from '@/reminders';
 import { getTelegramAutoSyncInterval } from '@/settings';
 import { applyBackgroundSync } from '@/sources/telegramBackground';
 import { showSnackbar } from '@/snackbarStore';
-import { relativeTime, FLEET_SHIPS, KNOWN_SHIPS, PORTS, shipKeyOf } from '@/sources/shipLogic';
-import { loadShipData } from '@/sources/shipTracker';
+import { relativeTime, PORTS, shipKeyOf } from '@/sources/shipLogic';
+import { loadShipChoices, stripPrefix, type ShipChoice } from '@/sources/shipChoices';
 import { describeWatch, opensLabel, ticketWatchStatus } from '@/sources/ticketLogic';
 import {
   addTicketWatch,
@@ -27,13 +27,7 @@ import { fromStr, prettyDate, toStr, todayStr } from '@/expense/dates';
 import { FONTS, radius, useTheme } from '@/expense/theme';
 import { Button, Card, Chip, Empty, Label, Row, Screen, Segmented, T, TopBar } from '@/expense/ui';
 
-const stripPrefix = (name: string) => name.replace(/^(MV|MT|MSV|HSC|LCT)\s+/i, '');
 const PLACES = Object.keys(PORTS);
-
-interface ShipChoice {
-  key: string | null;
-  name: string | null;
-}
 
 /**
  * Ticket reminders: say which ship (and day, and places) you want tickets for, and the app tells you
@@ -90,14 +84,7 @@ export default function TicketAlertsScreen() {
   useFocusEffect(useCallback(() => {
     load().then(() => markTicketHitsSeen()).catch(() => {});
     // Ships the channels have named, plus the known fleet, so the list is never empty.
-    loadShipData()
-      .then((d) => {
-        const map = new Map<string, string>();
-        for (const n of [...KNOWN_SHIPS, ...FLEET_SHIPS]) map.set(shipKeyOf(stripPrefix(n)), n);
-        for (const e of d.events) if (!map.has(e.shipKey)) map.set(e.shipKey, e.shipName);
-        setShips([...map].map(([key, name]) => ({ key, name })).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')));
-      })
-      .catch(() => {});
+    loadShipChoices().then(setShips).catch(() => {});
   }, [load]));
 
   const openForm = () => {

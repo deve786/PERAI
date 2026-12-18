@@ -24,10 +24,20 @@ let ready: Promise<void> | null = null;
 async function db() {
   const d = await getSourcesDb();
   if (!ready) {
-    ready = d.execAsync(SCHEMA).catch((e) => {
-      ready = null;
-      throw e;
-    });
+    ready = d
+      .execAsync(SCHEMA)
+      .then(async () => {
+        // Requests saved before the release date existed have no such columns.
+        const cols = await d.getAllAsync<{ name: string }>('PRAGMA table_info(ticket_requests)');
+        if (!cols.some((c) => c.name === 'release_date')) {
+          await d.execAsync('ALTER TABLE ticket_requests ADD COLUMN release_date TEXT');
+          await d.execAsync('ALTER TABLE ticket_requests ADD COLUMN release_time TEXT');
+        }
+      })
+      .catch((e) => {
+        ready = null;
+        throw e;
+      });
   }
   await ready;
   return d;
@@ -42,6 +52,8 @@ interface Row {
   to_place: string | null;
   seats: number;
   ship: string | null;
+  release_date: string | null;
+  release_time: string | null;
   note: string | null;
   status: string;
   created_at: string;
@@ -56,6 +68,8 @@ const toRequest = (r: Row): TicketRequestData => ({
   to: r.to_place,
   seats: r.seats,
   ship: r.ship,
+  releaseDate: r.release_date,
+  releaseTime: r.release_time,
   note: r.note,
   status: r.status === 'booked' || r.status === 'cancelled' ? r.status : 'pending',
   createdAt: r.created_at,
@@ -79,9 +93,9 @@ export async function addTicketRequest(input: RequestInput): Promise<string> {
   const id = uuid();
   const now = new Date().toISOString();
   await d.runAsync(
-    `INSERT INTO ticket_requests (id, person, phone, travel_date, from_place, to_place, seats, ship, note, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, input.person, input.phone, input.travelDate, input.from, input.to, input.seats, input.ship, input.note, input.status ?? 'pending', now, now]
+    `INSERT INTO ticket_requests (id, person, phone, travel_date, from_place, to_place, seats, ship, release_date, release_time, note, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.person, input.phone, input.travelDate, input.from, input.to, input.seats, input.ship, input.releaseDate, input.releaseTime, input.note, input.status ?? 'pending', now, now]
   );
   return id;
 }
@@ -89,9 +103,9 @@ export async function addTicketRequest(input: RequestInput): Promise<string> {
 export async function updateTicketRequest(id: string, input: RequestInput): Promise<void> {
   const d = await db();
   await d.runAsync(
-    `UPDATE ticket_requests SET person = ?, phone = ?, travel_date = ?, from_place = ?, to_place = ?, seats = ?, ship = ?, note = ?,
+    `UPDATE ticket_requests SET person = ?, phone = ?, travel_date = ?, from_place = ?, to_place = ?, seats = ?, ship = ?, release_date = ?, release_time = ?, note = ?,
        status = COALESCE(?, status), updated_at = ? WHERE id = ?`,
-    [input.person, input.phone, input.travelDate, input.from, input.to, input.seats, input.ship, input.note, input.status ?? null, new Date().toISOString(), id]
+    [input.person, input.phone, input.travelDate, input.from, input.to, input.seats, input.ship, input.releaseDate, input.releaseTime, input.note, input.status ?? null, new Date().toISOString(), id]
   );
 }
 

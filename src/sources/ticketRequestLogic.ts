@@ -15,6 +15,9 @@ export interface TicketRequestData {
   to: string | null;
   seats: number;
   ship: string | null;
+  /** When booking opens for this trip: yyyy-MM-dd and an optional "HH:mm". */
+  releaseDate: string | null;
+  releaseTime: string | null;
   note: string | null;
   status: RequestStatus;
   createdAt: string;
@@ -29,6 +32,33 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
 /** Tapping the status moves it along: to book, booked, then back. Cancelled is chosen on purpose. */
 export function nextStatus(s: RequestStatus): RequestStatus {
   return s === 'pending' ? 'booked' : 'pending';
+}
+
+/** "16:15" → "4:15 pm". */
+export function clockLabel(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return hhmm;
+  const h = Number(m[1]);
+  const suffix = h >= 12 ? 'pm' : 'am';
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${suffix}`;
+}
+
+/** "Booking opens 13 Dec · 4:15 pm", or '' when the release day is not known. */
+export function releaseLabel(
+  r: Pick<TicketRequestData, 'releaseDate' | 'releaseTime'>,
+  prettyDate: (d: string) => string
+): string {
+  if (!r.releaseDate) return '';
+  return `Booking opens ${prettyDate(r.releaseDate)}${r.releaseTime ? ` · ${clockLabel(r.releaseTime)}` : ''}`;
+}
+
+/** Still to book and booking opens today or tomorrow: the one to watch for. */
+export function releaseSoon(
+  r: Pick<TicketRequestData, 'status' | 'releaseDate'>,
+  today: string,
+  tomorrow: string
+): boolean {
+  return r.status === 'pending' && !!r.releaseDate && (r.releaseDate === today || r.releaseDate === tomorrow);
 }
 
 export function routeLabel(from: string | null, to: string | null): string {
@@ -86,8 +116,9 @@ export function summaryText(list: TicketRequestData[], prettyDate: (d: string) =
   const lines = [...groups.entries()].map(([key, rows]) => {
     const [date, route] = key.split('|');
     const head = [date ? prettyDate(date) : 'No day yet', route].filter(Boolean).join(' · ');
+    const opens = rows.find((r) => r.releaseDate);
     const who = rows.map((r) => (r.seats > 1 ? `${r.person} (${r.seats})` : r.person)).join(', ');
-    return `${head}: ${who}`;
+    return `${head}${opens ? ` (${releaseLabel(opens, prettyDate).replace(/^B/, 'b')})` : ''}: ${who}`;
   });
   return `Tickets to book (${totalSeats(open)}):\n${lines.join('\n')}`;
 }
