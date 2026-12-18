@@ -268,6 +268,8 @@ function ThemedApp() {
         <Stack.Screen name="telegram-alerts" />
         <Stack.Screen name="ships" />
         <Stack.Screen name="ticket-alerts" />
+        <Stack.Screen name="ticket-requests" />
+        <Stack.Screen name="ticket-request-edit" options={{ presentation: 'modal' }} />
         <Stack.Screen name="telegram-alert/[id]" />
         <Stack.Screen name="notes" />
         <Stack.Screen name="timeline" />

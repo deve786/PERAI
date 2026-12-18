@@ -85,6 +85,13 @@ export default function More() {
               sub="Told when tickets for your ship are released"
               onPress={() => router.push('/ticket-alerts' as any)}
             />
+            <IconTile
+              wide
+              icon="people-outline"
+              label="Ticket requests"
+              sub="Who asked you to book, which day, from where to where"
+              onPress={() => router.push('/ticket-requests' as any)}
+            />
           </View>
         </View>
 

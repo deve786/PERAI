@@ -1,0 +1,115 @@
+/**
+ * Ticket requests: people who asked you to book tickets for them. Pure rules (no database), so
+ * they can be tested: ordering, labels, searching, and the plain-text list to read out when booking.
+ */
+
+export type RequestStatus = 'pending' | 'booked' | 'cancelled';
+
+export interface TicketRequestData {
+  id: string;
+  person: string;
+  phone: string | null;
+  /** yyyy-MM-dd, or null when they have not said which day. */
+  travelDate: string | null;
+  from: string | null;
+  to: string | null;
+  seats: number;
+  ship: string | null;
+  note: string | null;
+  status: RequestStatus;
+  createdAt: string;
+}
+
+export const STATUS_LABEL: Record<RequestStatus, string> = {
+  pending: 'To book',
+  booked: 'Booked',
+  cancelled: 'Cancelled',
+};
+
+/** Tapping the status moves it along: to book, booked, then back. Cancelled is chosen on purpose. */
+export function nextStatus(s: RequestStatus): RequestStatus {
+  return s === 'pending' ? 'booked' : 'pending';
+}
+
+export function routeLabel(from: string | null, to: string | null): string {
+  const f = from?.trim();
+  const t = to?.trim();
+  if (f && t) return `${f} → ${t}`;
+  if (f) return `From ${f}`;
+  if (t) return `To ${t}`;
+  return '';
+}
+
+const RANK: Record<RequestStatus, number> = { pending: 0, booked: 1, cancelled: 2 };
+
+/** To book first (soonest day first, no day last, earliest asker first), then booked, then cancelled. */
+export function sortRequests(list: TicketRequestData[]): TicketRequestData[] {
+  return [...list].sort((a, b) => {
+    if (RANK[a.status] !== RANK[b.status]) return RANK[a.status] - RANK[b.status];
+    if (a.travelDate !== b.travelDate) {
+      if (!a.travelDate) return 1;
+      if (!b.travelDate) return -1;
+      return a.travelDate < b.travelDate ? -1 : 1;
+    }
+    // Same day: whoever asked first stays first.
+    return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+  });
+}
+
+/** Still to book, but the day has already gone. */
+export const isOverdue = (r: Pick<TicketRequestData, 'status' | 'travelDate'>, today: string): boolean =>
+  r.status === 'pending' && !!r.travelDate && r.travelDate < today;
+
+export function matchesQuery(r: TicketRequestData, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [r.person, r.phone, r.from, r.to, r.ship, r.note, r.travelDate]
+    .filter(Boolean)
+    .some((x) => String(x).toLowerCase().includes(q));
+}
+
+export const totalSeats = (list: Pick<TicketRequestData, 'seats'>[]): number =>
+  list.reduce((n, r) => n + Math.max(1, r.seats), 0);
+
+/**
+ * The list to read out when booking: one line per day and route, with who is on it.
+ * Only requests still to book are included.
+ */
+export function summaryText(list: TicketRequestData[], prettyDate: (d: string) => string): string {
+  const open = sortRequests(list.filter((r) => r.status === 'pending'));
+  if (open.length === 0) return '';
+  const groups = new Map<string, TicketRequestData[]>();
+  for (const r of open) {
+    const key = `${r.travelDate ?? ''}|${routeLabel(r.from, r.to)}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const lines = [...groups.entries()].map(([key, rows]) => {
+    const [date, route] = key.split('|');
+    const head = [date ? prettyDate(date) : 'No day yet', route].filter(Boolean).join(' · ');
+    const who = rows.map((r) => (r.seats > 1 ? `${r.person} (${r.seats})` : r.person)).join(', ');
+    return `${head}: ${who}`;
+  });
+  return `Tickets to book (${totalSeats(open)}):\n${lines.join('\n')}`;
+}
+
+/** Cleans what was typed: spaces trimmed, empty becomes null, seats at least 1. */
+export function cleanRequest(input: {
+  person: string;
+  phone: string;
+  from: string;
+  to: string;
+  ship: string;
+  note: string;
+  seats: number;
+}): Pick<TicketRequestData, 'person' | 'phone' | 'from' | 'to' | 'ship' | 'note' | 'seats'> {
+  const orNull = (s: string) => (s.trim() ? s.trim().replace(/\s+/g, ' ') : null);
+  return {
+    person: input.person.trim().replace(/\s+/g, ' '),
+    phone: orNull(input.phone),
+    from: orNull(input.from),
+    to: orNull(input.to),
+    ship: orNull(input.ship),
+    note: input.note.trim() || null,
+    seats: Math.min(50, Math.max(1, Math.round(input.seats) || 1)),
+  };
+}

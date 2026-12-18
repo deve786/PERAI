@@ -17,6 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
+import { cleanRequest, isOverdue, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
 import { changedPassages, datesIn, opensLabel, splitOpening, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
@@ -3247,6 +3248,35 @@ section('ticket reminders');
   check('a changed line comes with its neighbours', changedPassages('aaa1\naaa2\naaa3\naaa4\naaa5\naaa6', 'aaa1\naaa2\nMV Corals\nTickets released\naaa5\naaa6')[0] === 'aaa1\naaa2\nMV Corals\nTickets released\naaa5\naaa6');
   check('a watch for a day ends the day after', ticketWatchStatus({ travelDate: '2026-12-20' }, '2026-12-20') === 'watching' && ticketWatchStatus({ travelDate: '2026-12-20' }, '2026-12-21') === 'ended' && ticketWatchStatus({ travelDate: null }, '2030-01-01') === 'watching');
   check('a watch in words', describeWatch({ shipName: 'MV Corals', travelDate: '2026-12-20', places: ['Kochi'] }, (d) => d) === 'MV Corals · 2026-12-20 · Kochi' && describeWatch({ shipName: null, travelDate: null, places: [] }, (d) => d) === 'Any ship · any date');
+}
+
+// ------------------------------------------------------------------ Ticket requests
+{
+  const req = (o: Partial<TicketRequestData>): TicketRequestData => ({ id: 'x', person: 'A', phone: null, travelDate: null, from: null, to: null, seats: 1, ship: null, note: null, status: 'pending', createdAt: '2026-12-01T00:00:00Z', ...o });
+  check('a route in words', routeLabel('Kochi', 'Agatti') === 'Kochi → Agatti' && routeLabel('Kochi', null) === 'From Kochi' && routeLabel(null, 'Agatti') === 'To Agatti' && routeLabel(' ', null) === '');
+  const list = [
+    req({ id: 'late', person: 'Late', travelDate: '2026-12-30' }),
+    req({ id: 'none', person: 'NoDay' }),
+    req({ id: 'done', person: 'Done', travelDate: '2026-12-19', status: 'booked' }),
+    req({ id: 'soon', person: 'Soon', travelDate: '2026-12-20' }),
+    req({ id: 'gone', person: 'Gone', travelDate: '2026-12-18', status: 'cancelled' }),
+  ];
+  check('to book first, soonest day first, no day last, cancelled last', sortRequests(list).map((r) => r.id).join() === 'soon,late,none,done,gone');
+  check('overdue only when still to book and the day has gone', isOverdue(req({ travelDate: '2026-12-17' }), '2026-12-18') && !isOverdue(req({ travelDate: '2026-12-18' }), '2026-12-18') && !isOverdue(req({ travelDate: '2026-12-17', status: 'booked' }), '2026-12-18') && !isOverdue(req({}), '2026-12-18'));
+  check('status moves along', nextStatus('pending') === 'booked' && nextStatus('booked') === 'pending' && nextStatus('cancelled') === 'pending');
+  check('search by name, phone, place, note', matchesQuery(req({ person: 'Basheer' }), 'bash') && matchesQuery(req({ phone: '98470 12345' }), '98470') && matchesQuery(req({ to: 'Agatti' }), 'agat') && matchesQuery(req({ note: 'window seat' }), 'window') && !matchesQuery(req({ person: 'Ali' }), 'zzz') && matchesQuery(req({}), '  '));
+  check('seats add up, at least one each', totalSeats([req({ seats: 2 }), req({ seats: 0 }), req({ seats: 1 })]) === 4);
+  const pd = (d: string) => d.slice(8) + ' Dec';
+  const text = summaryText([
+    req({ person: 'Ali', travelDate: '2026-12-20', from: 'Kochi', to: 'Agatti', seats: 2 }),
+    req({ person: 'Basheer', travelDate: '2026-12-20', from: 'Kochi', to: 'Agatti' }),
+    req({ person: 'Zainab', travelDate: '2026-12-22', from: 'Agatti', to: 'Kochi' }),
+    req({ person: 'Booked', travelDate: '2026-12-20', from: 'Kochi', to: 'Agatti', status: 'booked' }),
+  ], pd);
+  check('the list to read out groups day and route, and leaves booked ones', text === 'Tickets to book (4):\n20 Dec · Kochi → Agatti: Ali (2), Basheer\n22 Dec · Agatti → Kochi: Zainab');
+  check('nothing to book gives no text', summaryText([req({ status: 'booked' })], pd) === '');
+  const c = cleanRequest({ person: '  Ali   Khan ', phone: ' ', from: ' Kochi ', to: '', ship: '', note: ' window ', seats: 0 });
+  check('typed text is cleaned', c.person === 'Ali Khan' && c.phone === null && c.from === 'Kochi' && c.to === null && c.note === 'window' && c.seats === 1);
 }
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
