@@ -368,6 +368,9 @@ export const KNOWN_SHIPS: string[] = [
   'MT Thilaakkam', 'MSV Savai Tokali',
 ];
 
+/** Passenger vessels, the ones tickets are sold for: MV and HSC. Tankers (MT) and sailing vessels (MSV) are not. */
+export const isPassengerShip = (name: string | null | undefined): boolean => /^(MV|HSC)\s/i.test((name ?? '').trim());
+
 /**
  * Vessels the channel names again and again, with the spelling to show. They are used to join
  * misspellings and to show the right name, but only found where the post gives the prefix.

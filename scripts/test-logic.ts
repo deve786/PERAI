@@ -17,6 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
+import { isPassengerShip } from '../src/sources/shipLogic';
 import { planRequestReminders, cleanRequest, clockLabel, isOverdue, releaseLabel, releaseSoon, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
 import { changedPassages, datesIn, opensLabel, splitOpening, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
@@ -3290,6 +3291,7 @@ section('ticket reminders');
   check('a release with only a day rings at 9 the day before and on the day', planRequestReminders([req({ releaseDate: '2026-12-20' })], noon, pd).map((p) => `${p.title}@${p.at.getDate()}-${p.at.getHours()}`).join() === 'Booking opens tomorrow@19-9,Booking opens today@20-9');
   check('booked, cancelled and undated releases are not alerted', planRequestReminders([req({ releaseDate: '2026-12-20', releaseTime: '10:00', status: 'booked' }), req({ releaseDate: '2026-12-20', status: 'cancelled' }), req({})], noon, pd).length === 0);
   check('different ships or times get their own alerts', new Set(planRequestReminders([withTime, req({ ship: 'MV Lagoons', releaseDate: '2026-12-20', releaseTime: '10:00' }), req({ releaseDate: '2026-12-20', releaseTime: '11:00' })], noon, pd).map((p) => p.id)).size === 9);
+  check('only MV and HSC are passenger ships', isPassengerShip('MV Corals') && isPassengerShip('HSC Parali') && isPassengerShip('hsc bitra') && !isPassengerShip('MSV Moula') && !isPassengerShip('MT Thilaakkam') && !isPassengerShip('Corals') && !isPassengerShip(null));
   check('typed text is cleaned', c.person === 'Ali Khan' && c.phone === null && c.from === 'Kochi' && c.to === null && c.note === 'window' && c.seats === 1);
 }
 
