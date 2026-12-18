@@ -144,3 +144,78 @@ export function cleanRequest(input: {
     seats: Math.min(50, Math.max(1, Math.round(input.seats) || 1)),
   };
 }
+
+// ------------------------------------------------------------ release alerts
+
+export interface ReminderPlan {
+  id: string;
+  at: Date;
+  title: string;
+  body: string;
+}
+
+/** How long before booking opens to ring, when the hour is known. */
+export const RELEASE_LEADS: { minutes: number; label: string }[] = [
+  { minutes: 24 * 60, label: 'in 1 day' },
+  { minutes: 60, label: 'in 1 hour' },
+  { minutes: 30, label: 'in 30 minutes' },
+];
+
+/** With no hour given, ring at this hour the day before and on the day. */
+export const NO_TIME_HOUR = 9;
+
+const at = (date: string, hour: number, minute: number, dayOffset = 0): Date => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d + dayOffset, hour, minute, 0, 0);
+};
+
+/**
+ * The alerts to schedule: for each day and time that booking opens (people booking on the same
+ * ship at the same time share one alert), 1 day, 1 hour and 30 minutes before. A release with
+ * only a day rings at 9 am the day before and at 9 am on the day. Only what is still ahead,
+ * and only for requests still to book.
+ */
+export function planRequestReminders(
+  list: TicketRequestData[],
+  now: Date,
+  prettyDate: (d: string) => string
+): ReminderPlan[] {
+  const groups = new Map<string, TicketRequestData[]>();
+  for (const r of list) {
+    if (r.status !== 'pending' || !r.releaseDate) continue;
+    const key = `${r.releaseDate}|${r.releaseTime ?? ''}|${(r.ship ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+
+  const plans: ReminderPlan[] = [];
+  for (const [key, rows] of groups) {
+    const first = rows[0];
+    const releaseDate = first.releaseDate as string;
+    const who = rows.map((r) => (r.seats > 1 ? `${r.person} (${r.seats})` : r.person)).join(', ');
+    const details = [...new Set(rows.flatMap((r) => [routeLabel(r.from, r.to), r.travelDate ? prettyDate(r.travelDate) : '']).filter(Boolean))];
+    const body = `To book for ${who}${details.length ? ` · ${details.join(', ')}` : ''}`.slice(0, 240);
+    const ship = first.ship ? ` · ${first.ship}` : '';
+
+    const times: { when: Date; label: string; tag: string }[] = [];
+    if (first.releaseTime) {
+      const [h, m] = first.releaseTime.split(':').map(Number);
+      const opens = at(releaseDate, h, m);
+      for (const lead of RELEASE_LEADS) {
+        times.push({ when: new Date(opens.getTime() - lead.minutes * 60_000), label: lead.label, tag: String(lead.minutes) });
+      }
+    } else {
+      times.push({ when: at(releaseDate, NO_TIME_HOUR, 0, -1), label: 'tomorrow', tag: 'eve' });
+      times.push({ when: at(releaseDate, NO_TIME_HOUR, 0), label: 'today', tag: 'day' });
+    }
+    for (const t of times) {
+      if (t.when.getTime() <= now.getTime() + 5_000) continue;
+      plans.push({
+        id: `ticket-req-${key.replace(/\|/g, '-')}-${t.tag}`,
+        at: t.when,
+        title: `Booking opens ${t.label}${ship}`,
+        body,
+      });
+    }
+  }
+  return plans.sort((a, b) => a.at.getTime() - b.at.getTime());
+}

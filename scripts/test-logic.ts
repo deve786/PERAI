@@ -17,7 +17,7 @@ import { backgroundMinutes, intervalLabel, parseIntervalMinutes } from '../src/s
 import { groupByPost, highlightParts, postLink, splitPost, alertText, dayEnd, dayStart, inWindow, shouldAlert, windowStatus, isFreshMatch, matchesKeyword, normalizeKeyword, parseKeywords, snippetAround, whereFound } from '../src/sources/keywordLogic';
 import { healthTerms, joinParts, kindsAsked, pickHealthRecords, renderHealthRecord, type HealthKind, type HealthRecord } from '../src/sources/healthLogic';
 import { isCloudId } from '../src/expense/sync/cloudId';
-import { cleanRequest, clockLabel, isOverdue, releaseLabel, releaseSoon, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
+import { planRequestReminders, cleanRequest, clockLabel, isOverdue, releaseLabel, releaseSoon, matchesQuery, nextStatus, routeLabel, sortRequests, summaryText, totalSeats, type TicketRequestData } from '../src/sources/ticketRequestLogic';
 import { changedPassages, datesIn, opensLabel, splitOpening, describeWatch, isTicketRelease, matchTicketRelease, mentionsShip, placesIn, ticketWatchStatus } from '../src/sources/ticketLogic';
 import { applyShipOverrides, buildShipEvents, findShipMentions, groupShipKeys, matchPort, parseShipTime, readShipEvents, relativeTime, shipCategory, shipStatus, statusLine, summariseShips } from '../src/sources/shipLogic';
 import {
@@ -3280,6 +3280,16 @@ section('ticket reminders');
   check('release label', releaseLabel(req({ releaseDate: '2026-12-13', releaseTime: '16:15' }), pd) === 'Booking opens 13 Dec · 4:15 pm' && releaseLabel(req({ releaseDate: '2026-12-13' }), pd) === 'Booking opens 13 Dec' && releaseLabel(req({}), pd) === '');
   check('release soon: today or tomorrow, still to book', releaseSoon(req({ releaseDate: '2026-12-18' }), '2026-12-18', '2026-12-19') && releaseSoon(req({ releaseDate: '2026-12-19' }), '2026-12-18', '2026-12-19') && !releaseSoon(req({ releaseDate: '2026-12-20' }), '2026-12-18', '2026-12-19') && !releaseSoon(req({ releaseDate: '2026-12-18', status: 'booked' }), '2026-12-18', '2026-12-19'));
   check('the list to read out says when booking opens', summaryText([req({ person: 'Ali', travelDate: '2026-12-20', from: 'Kochi', to: 'Agatti', releaseDate: '2026-12-13', releaseTime: '10:00' })], pd) === 'Tickets to book (1):\n20 Dec · Kochi → Agatti (booking opens 13 Dec · 10:00 am): Ali');
+  const noon = new Date(2026, 11, 18, 12, 0);
+  const withTime = req({ person: 'Ali', seats: 2, from: 'Kochi', to: 'Agatti', travelDate: '2026-12-25', ship: 'MV Corals', releaseDate: '2026-12-20', releaseTime: '10:00' });
+  const plan = planRequestReminders([withTime, req({ person: 'Basheer', ship: 'MV Corals', releaseDate: '2026-12-20', releaseTime: '10:00' })], noon, pd);
+  check('a release with a time rings 1 day, 1 hour and 30 minutes before', plan.length === 3 && plan.map((p) => p.title).join('|') === 'Booking opens in 1 day · MV Corals|Booking opens in 1 hour · MV Corals|Booking opens in 30 minutes · MV Corals');
+  check('they ring at the right moments', plan[0].at.getTime() === new Date(2026, 11, 19, 10, 0).getTime() && plan[1].at.getTime() === new Date(2026, 11, 20, 9, 0).getTime() && plan[2].at.getTime() === new Date(2026, 11, 20, 9, 30).getTime());
+  check('people on the same release share one alert, with their names', plan[0].body === 'To book for Ali (2), Basheer · Kochi → Agatti, 25 Dec');
+  check('alerts already past are not set', planRequestReminders([withTime], new Date(2026, 11, 20, 9, 10), pd).map((p) => p.title).join() === 'Booking opens in 30 minutes · MV Corals' && planRequestReminders([withTime], new Date(2026, 11, 20, 10, 0), pd).length === 0);
+  check('a release with only a day rings at 9 the day before and on the day', planRequestReminders([req({ releaseDate: '2026-12-20' })], noon, pd).map((p) => `${p.title}@${p.at.getDate()}-${p.at.getHours()}`).join() === 'Booking opens tomorrow@19-9,Booking opens today@20-9');
+  check('booked, cancelled and undated releases are not alerted', planRequestReminders([req({ releaseDate: '2026-12-20', releaseTime: '10:00', status: 'booked' }), req({ releaseDate: '2026-12-20', status: 'cancelled' }), req({})], noon, pd).length === 0);
+  check('different ships or times get their own alerts', new Set(planRequestReminders([withTime, req({ ship: 'MV Lagoons', releaseDate: '2026-12-20', releaseTime: '10:00' }), req({ releaseDate: '2026-12-20', releaseTime: '11:00' })], noon, pd).map((p) => p.id)).size === 9);
   check('typed text is cleaned', c.person === 'Ali Khan' && c.phone === null && c.from === 'Kochi' && c.to === null && c.note === 'window' && c.seats === 1);
 }
 

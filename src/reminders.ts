@@ -152,6 +152,8 @@ async function syncNow(): Promise<void> {
   await scheduleBillReminders().catch(() => {});
   // Ticket reminders: the "booking opens" alerts the cancel-all took.
   await import('./sources/ticketWatch').then((m) => m.rescheduleTicketOpenReminders()).catch(() => {});
+  // Ticket requests: 1 day, 1 hour and 30 minutes before booking opens.
+  await import('./sources/ticketRequests').then((m) => m.rescheduleTicketRequestReminders()).catch(() => {});
 }
 
 /** Sunday evening: a nudge to look back at the week (app/review.tsx). */

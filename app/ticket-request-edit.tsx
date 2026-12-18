@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardLift } from '@/components/KeyboardLift';
 import { BottomSheet } from '@/components/BottomSheet';
+import { notificationsAllowed } from '@/reminders';
 import { showSnackbar } from '@/snackbarStore';
 import { PORTS, shipKeyOf } from '@/sources/shipLogic';
 import { loadShipChoices, stripPrefix, type ShipChoice } from '@/sources/shipChoices';
@@ -106,6 +107,8 @@ export default function TicketRequestEdit() {
         releaseTime: anyRelease ? null : releaseTime,
         status,
       };
+      // An alert that can never ring is no use: ask for permission now.
+      if (!anyRelease) await notificationsAllowed(true).catch(() => false);
       if (id) await updateTicketRequest(id, input);
       else await addTicketRequest(input);
       router.back();
@@ -212,6 +215,7 @@ export default function TicketRequestEdit() {
 
           <View style={{ marginBottom: 16 }}>
             <Label>Ticket release (when booking opens)</Label>
+            <T size={12} sub style={{ marginTop: -4, marginBottom: 8 }}>You get an alert 1 day, 1 hour and 30 minutes before. With no time, at 9 am the day before and on the day.</T>
             <Segmented
               options={[{ key: 'any', label: 'Not known' }, { key: 'day', label: 'A day' }]}
               value={anyRelease ? 'any' : 'day'}
